@@ -1,4 +1,5 @@
 # Virtual environment
+eden/
 venv/
 env/
 *.env
