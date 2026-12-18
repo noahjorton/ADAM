@@ -34,6 +34,8 @@ class FaceRecognizer:
         threshold: float = 0.45,
         min_detection_score: float = 0.60,
         app=None,
+        model_root: str | Path = "~/.insightface",
+        model_name: str = "buffalo_l",
     ):
         if not 0.0 <= threshold <= 1.0:
             raise ValueError("threshold must be between 0 and 1")
@@ -44,8 +46,19 @@ class FaceRecognizer:
         if app is None:
             from insightface.app import FaceAnalysis
 
+            # ADAM's runtime is offline. Refuse to let InsightFace silently
+            # download model weights when the locally provisioned pack is absent.
+            model_root = Path(model_root).expanduser()
+            model_dir = model_root / "models" / model_name
+            if not model_dir.is_dir() or not any(model_dir.glob("*.onnx")):
+                raise FileNotFoundError(
+                    f"Local InsightFace model pack not found at {model_dir}. "
+                    "Provision the model pack before starting ADAM."
+                )
+
             app = FaceAnalysis(
-                name="buffalo_l",
+                name=model_name,
+                root=str(model_root),
                 providers=["CPUExecutionProvider"],
             )
             app.prepare(ctx_id=-1, det_size=(640, 640))
