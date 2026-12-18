@@ -25,7 +25,10 @@ def main():
                 print("Could not read camera frame.")
                 break
 
-            matches = recognizer.recognize(frame)
+            # Keep the unmodified camera frame for enrollment; display overlays
+            # must not become part of the stored face embedding.
+            raw_frame = frame.copy()
+            matches = recognizer.recognize(raw_frame)
 
             for match in matches:
                 x1, y1, x2, y2 = match.bbox
@@ -57,7 +60,7 @@ def main():
                     continue
                 name = input("Name for this face: ").strip()
                 try:
-                    identity_id = recognizer.enroll(frame, name)
+                    identity_id = recognizer.enroll(raw_frame, name)
                     print(f"Enrolled {name} as {identity_id}")
                 except (ValueError, IndexError) as error:
                     print(f"Enrollment failed: {error}")
