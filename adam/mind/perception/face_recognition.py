@@ -44,8 +44,6 @@ class FaceRecognizer:
         self.min_detection_score = min_detection_score
 
         if app is None:
-            from insightface.app import FaceAnalysis
-
             # ADAM's runtime is offline. Refuse to let InsightFace silently
             # download model weights when the locally provisioned pack is absent.
             model_root = Path(model_root).expanduser()
@@ -55,6 +53,8 @@ class FaceRecognizer:
                     f"Local InsightFace model pack not found at {model_dir}. "
                     "Provision the model pack before starting ADAM."
                 )
+
+            from insightface.app import FaceAnalysis
 
             app = FaceAnalysis(
                 name=model_name,
