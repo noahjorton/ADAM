@@ -1,3 +1,4 @@
-# Optional dependency for ADAM's Buffalo_L facial-recognition faculty.
-# Requires Python 3.10+. InsightFace installs the ONNX Runtime CPU backend.
+# Optional dependencies for ADAM's Buffalo_L facial-recognition faculty.
+# Requires Python 3.10+. InsightFace needs ONNX Runtime as its inference backend.
 insightface>=0.7.3
+onnxruntime>=1.16.3
