@@ -189,6 +189,8 @@ class Ears:
                         pass
             if self._recorder is not None:
                 self._recorder.stop()
+                if self._recorder.error is not None:
+                    self.error = self._recorder.error
 
     # Lifecycle controls: stop capture and close the recognition backend.
     def stop(self):
