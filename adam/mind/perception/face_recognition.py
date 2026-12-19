@@ -10,6 +10,7 @@ from pathlib import Path
 import sqlite3
 from datetime import datetime, timezone
 from uuid import uuid4
+from threading import RLock
 
 import numpy as np
 
@@ -70,9 +71,11 @@ class FaceRecognizer:
             app.prepare(ctx_id=-1, det_size=(640, 640))
 
         self.app = app
+        # The recognizer is created by the runtime thread and used by Eyes' worker.
+        self._lock = RLock()
         self.database_path = Path(database_path).expanduser()
         self.database_path.parent.mkdir(parents=True, exist_ok=True)
-        self.connection = sqlite3.connect(self.database_path)
+        self.connection = sqlite3.connect(self.database_path, check_same_thread=False)
         self.connection.execute(
             """
             CREATE TABLE IF NOT EXISTS identities (
@@ -108,7 +111,12 @@ class FaceRecognizer:
             raise ValueError("Face model returned an empty embedding")
         return embedding / norm
 
+    # Database access: all SQLite operations share one re-entrant lock.
     def _stored_identities(self):
+        with self._lock:
+            return self._load_stored_identities()
+
+    def _load_stored_identities(self):
         rows = self.connection.execute(
             "SELECT identity_id, name, embedding, identity_status "
             "FROM identities"
@@ -124,6 +132,10 @@ class FaceRecognizer:
         ]
 
     def _store_identity(self, embedding, name, status):
+        with self._lock:
+            return self._insert_identity(embedding, name, status)
+
+    def _insert_identity(self, embedding, name, status):
         identity_id = str(uuid4())
         now = datetime.now(timezone.utc).isoformat()
         self.connection.execute(
@@ -163,6 +175,10 @@ class FaceRecognizer:
 
     def recognize(self, frame) -> list[FaceMatch]:
         """Recognize faces; optionally give each unmatched face an anonymous ID."""
+        with self._lock:
+            return self._recognize_locked(frame)
+
+    def _recognize_locked(self, frame) -> list[FaceMatch]:
         matches = []
         identities = self._stored_identities()
 
@@ -239,13 +255,15 @@ class FaceRecognizer:
         self.connection.commit()
         return matches
 
+    # Identity management: labels are operator-provided, never model-verified.
     def list_identities(self) -> list[dict]:
-        rows = self.connection.execute(
-            """
-            SELECT identity_id, name, created_at, last_seen_at, identity_status
-            FROM identities ORDER BY created_at
-            """
-        ).fetchall()
+        with self._lock:
+            rows = self.connection.execute(
+                """
+                SELECT identity_id, name, created_at, last_seen_at, identity_status
+                FROM identities ORDER BY created_at
+                """
+            ).fetchall()
         return [
             {
                 "identity_id": row[0],
@@ -262,25 +280,29 @@ class FaceRecognizer:
         name = name.strip()
         if not name:
             raise ValueError("An identity name is required")
-        cursor = self.connection.execute(
-            """
-            UPDATE identities
-            SET name = ?, identity_status = 'identified'
-            WHERE identity_id = ?
-            """,
-            (name, identity_id),
-        )
-        self.connection.commit()
-        return cursor.rowcount > 0
+        with self._lock:
+            cursor = self.connection.execute(
+                """
+                UPDATE identities
+                SET name = ?, identity_status = 'identified'
+                WHERE identity_id = ?
+                """,
+                (name, identity_id),
+            )
+            self.connection.commit()
+            return cursor.rowcount > 0
 
     def forget(self, identity_id: str) -> bool:
         """Permanently delete an identity and its biometric template."""
-        cursor = self.connection.execute(
-            "DELETE FROM identities WHERE identity_id = ?",
-            (identity_id,),
-        )
-        self.connection.commit()
-        return cursor.rowcount > 0
+        with self._lock:
+            cursor = self.connection.execute(
+                "DELETE FROM identities WHERE identity_id = ?",
+                (identity_id,),
+            )
+            self.connection.commit()
+            return cursor.rowcount > 0
 
+    # Lifecycle: close only after the Eyes worker has stopped.
     def close(self):
-        self.connection.close()
+        with self._lock:
+            self.connection.close()
