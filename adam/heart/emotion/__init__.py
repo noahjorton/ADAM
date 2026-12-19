@@ -1,0 +1,1 @@
+"""Emotion is a distinct faculty within Heart.\n\nThe emotional faculty has not yet been implemented.\n"""\n
