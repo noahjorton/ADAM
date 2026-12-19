@@ -34,7 +34,7 @@ class AudioRecorder:
         output_directory: str | Path,
         sample_rate: int = 48000,
         channels: int = 1,
-        clip_seconds: int = 15,
+        clip_seconds: int = 60,
         stream_factory=None,
     ):
         # Validate capture format and configure the independent recording stream.
