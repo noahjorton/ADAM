@@ -131,11 +131,15 @@ class FaceRecognizer:
                 "SELECT COALESCE(MAX(person_number), 0) + 1 FROM identities"
             ).fetchone()[0]
             self.connection.execute(
-                "UPDATE identities SET person_number = ?, "
-                "name = CASE WHEN name = 'Unidentified person' "
-                "THEN ? ELSE name END WHERE identity_id = ?",
-                (number, f"Person #{number}", identity_id),
+                "UPDATE identities SET person_number = ? WHERE identity_id = ?",
+                (number, identity_id),
             )
+
+        # Remove old synthetic labels; an unknown person's name stays unset.
+        self.connection.execute(
+            "UPDATE identities SET name = '' WHERE "
+            "name = 'Unidentified person' OR name GLOB 'Person #[0-9]*'"
+        )
         next_number = self.connection.execute(
             "SELECT COALESCE(MAX(person_number), 0) + 1 FROM identities"
         ).fetchone()[0]
@@ -218,8 +222,9 @@ class FaceRecognizer:
             "UPDATE identity_sequence SET next_number = ? WHERE singleton = 1",
             (number + 1,),
         )
+        # The number is metadata, not a substitute for a person's name.
         if not name:
-            name = f"Person #{number}"
+            name = ""
         face_image = (
             self._capture_face_image(frame, bbox)
             if frame is not None and bbox is not None else None
@@ -319,7 +324,7 @@ class FaceRecognizer:
                 )
                 matches.append(
                     FaceMatch(
-                        identity_id, name, 0.0, bbox, detection_score,
+                        identity_id, name or None, 0.0, bbox, detection_score,
                         identity_status="unidentified",
                         new_identity=True,
                         person_number=person_number,
@@ -350,7 +355,7 @@ class FaceRecognizer:
             )
             matches.append(
                 FaceMatch(
-                    identity_id, name, best_similarity, bbox,
+                    identity_id, name or None, best_similarity, bbox,
                     detection_score, identity_status=status,
                     person_number=person_number,
                 )
@@ -372,7 +377,7 @@ class FaceRecognizer:
         return [
             {
                 "identity_id": row[0],
-                "name": row[1],
+                "name": row[1] or None,
                 "created_at": row[2],
                 "last_seen_at": row[3],
                 "identity_status": row[4],
