@@ -115,7 +115,7 @@ class EarsTests(unittest.TestCase):
             Ears(channels=2)
 
 
-# AudioRecorder: verify that original samples become a playable WAV file.
+# AudioRecorder: verify that original samples become a playable FLAC file.
 class AudioRecorderTests(unittest.TestCase):
     def test_writes_audio_samples_to_a_wav_clip(self):
         with tempfile.TemporaryDirectory() as temp_dir:
