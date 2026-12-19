@@ -7,6 +7,7 @@ import numpy as np
 from adam.mind.perception.face_recognition import FaceRecognizer
 
 
+# Fake model outputs keep tests independent of webcam and model downloads.
 class FakeFace:
     def __init__(self, embedding, score=0.99, bbox=(10, 20, 110, 120)):
         self.normed_embedding = np.asarray(embedding, dtype=np.float32)
@@ -22,6 +23,7 @@ class FakeFaceAnalysis:
         return self.frames[frame]
 
 
+# Face recognition behavior and persistent identity database tests.
 class FaceRecognizerTests(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
