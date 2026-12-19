@@ -152,7 +152,7 @@ class FaceRecognizerTests(unittest.TestCase):
             ):
                 match = migrated.recognize("same_person")[0]
             self.assertEqual(match.identity_id, legacy_id)
-            self.assertEqual(match.name, "Person #1")
+            self.assertIsNone(match.name)
             self.assertEqual(match.person_number, 1)
             self.assertEqual(migrated.get_reference_image(legacy_id), b"legacy-jpeg")
             self.assertTrue(migrated.list_identities()[0]["has_reference_image"])
@@ -164,12 +164,12 @@ class FaceRecognizerTests(unittest.TestCase):
         first = self.recognizer.recognize("different_person")[0]
         second = self.recognizer.recognize("another_person")[0]
 
-        self.assertEqual((first.person_number, first.name), (1, "Person #1"))
-        self.assertEqual((second.person_number, second.name), (2, "Person #2"))
+        self.assertEqual((first.person_number, first.name), (1, None))
+        self.assertEqual((second.person_number, second.name), (2, None))
         self.assertTrue(self.recognizer.forget(first.identity_id))
 
         third = self.recognizer.recognize("third_person")[0]
-        self.assertEqual((third.person_number, third.name), (3, "Person #3"))
+        self.assertEqual((third.person_number, third.name), (3, None))
 
     def test_first_detection_stores_retrievable_reference_image(self):
         self.recognizer.auto_enroll_unknown = True
