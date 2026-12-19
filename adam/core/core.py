@@ -12,6 +12,7 @@ from threading import Thread
 from adam.eyes import Eyes
 from adam.ears import Ears
 from adam.mind.mind import Mind
+from adam.desire import DesireModule
 
 
 class ADAMCore:
@@ -45,6 +46,9 @@ class ADAMCore:
         self._provided_ears = ears
 
         # Mind owns separate daily visual/auditory directories and migration sources.
+        # Desire is an independent component, not part of Heart or Emotion.
+        self.components["desire"] = DesireModule()
+
         self.components["mind"] = Mind(
             visual_memory_path=visual_memory_path,
             auditory_memory_path=auditory_memory_path,
