@@ -37,18 +37,19 @@ adam/core/core.py
 Purpose: Coordinates ADAM's lifecycle and connects independent sensory organs
 to Mind.
 Sections:
-- Imports: thread and path utilities plus Eyes, Ears, and Mind.
+- Imports: thread and path utilities plus Eyes, Ears, Mind, DesireModule, and LearningMode.
 - ADAMCore.__init__(): stores camera/audio device settings, organ enable flags,
   injected organ references, worker state, and separate visual/auditory memory
-  paths.
-- initialize(): initializes Mind first, then starts Eyes and Ears on separate
+  paths, Learning Mode storage, and an optional trusted owner authenticator.
+- initialize(): initializes Mind first, then attaches Learning Mode to Mind's
+  Knowledge, then starts Eyes and Ears on separate
   worker threads. Each organ receives only its corresponding memory callback.
   Failure to load one organ does not prevent the rest of ADAM from starting.
 - _run_eyes() / _run_ears(): isolate organ errors inside worker threads and
   record them in organ_errors rather than crashing the runtime.
 - shutdown(): stops both organs, joins their workers, closes organ resources,
-  then shuts down Mind so memory databases are not closed during observation
-  writes.
+  closes Learning Mode, then shuts down Mind so memory databases are not closed
+  during observation writes.
 
 adam/eyes/
 ===========
@@ -169,6 +170,45 @@ Sections:
 The module is deliberately a foundational representation and store. It does not
 yet generate desires, rank them, interpret them, or consult Heart, Emotion, Mind,
 or Will. Those mechanisms must be developed separately rather than assumed.
+
+adam/learning/
+==============
+
+adam/learning/__init__.py
+-------------------------
+Purpose: Public import surface for Learning Mode.
+
+adam/learning/learning_mode.py
+-------------------------------
+Purpose: Privileged teaching-session controller. Ordinary learning remains
+independent of this mode; Learning Mode is activated only through a valid
+12-digit PIN or a connected trusted owner-authentication provider.
+Sections:
+- LearningMode.__init__(): opens the visible memory/learning/learning.sqlite3
+  database, initializes durable lesson records, and restores confirmed lessons.
+- _initialize_database(): creates a salted PIN-verifier store and a lesson
+  ledger that distinguishes pending, confirmed, and rejected experiences.
+- configure_pin() / _verify_pin(): configure or rotate a 12-digit PIN while
+  storing only a salted PBKDF2 verifier, never the PIN itself.
+- activate() / activate_as_owner(): begin a privileged session using the PIN
+  or a trusted owner-authentication callback. No owner authenticator is
+  connected by default; face/voice identity alone is not yet sufficient.
+- deactivate(): end the session without deleting pending or reviewed lessons.
+- propose(): record a structured experience and its provenance as pending;
+  it does not assume the proposed association is true.
+- confirm(): mark a pending lesson confirmed and place it into Knowledge with
+  its Learning Mode acquisition provenance.
+- reject(): retain a rejected lesson for future context without adding it to
+  Knowledge as confirmed information.
+- lesson() / lessons(): retrieve the durable review ledger.
+- _restore_confirmed_lessons(): restore accepted teaching into Knowledge after
+  restart. Pending and rejected proposals are not restored as confirmed facts.
+- shutdown(): close the database and end any active session.
+
+The module does not yet generate visual object concepts, identify speakers,
+correlate a particular voice with an authorized person, or infer associations
+from live sensory streams. It provides the privileged session and reviewed
+lesson record that those capabilities will later use.
 
 adam/heart/
 ===========
@@ -445,7 +485,8 @@ CURRENT RUNTIME FLOW
 1. main.py starts ADAMCore.
 2. ADAMCore constructs DesireModule as an independent component, separate from
    Mind, Heart, and Emotion. The module currently provides a basic desire store.
-3. ADAMCore initializes Mind.
+3. ADAMCore initializes Mind and attaches LearningMode to Mind's Knowledge.
+   Learning Mode remains inactive until authenticated.
 4. Mind creates one Knowledge object and a VisualMemory faculty using it.
 4. ADAMCore starts Eyes and Ears on separate worker threads.
 5. Eyes asks FaceRecognizer to detect and match faces.
@@ -466,6 +507,9 @@ CURRENT RUNTIME FLOW
     same Knowledge object. Each database row stores its local hour (0–23).
 14. On startup, both faculties restore their memories and relationships.
     Older auditory transcript databases are migrated without deleting originals.
+15. Learning Mode keeps a separate durable ledger. Confirmed lessons are
+    restored into Knowledge; pending and rejected proposals remain review records
+    and are never silently promoted to confirmed knowledge.
 
 WHAT IS NOT IMPLEMENTED YET
 ===========================
@@ -483,3 +527,7 @@ WHAT IS NOT IMPLEMENTED YET
 - Automated camera/audio device selection and hot-plug recovery.
 - Emotional weighting, memory decay, and subconscious prioritization.
 - Reasoning over visual and auditory memories to form evidence-based beliefs.
+- Automatic association proposals from live object and speech observations.
+- Speaker recognition and owner face/voice authentication; the owner-authentication
+  interface exists, but no trusted provider is connected yet.
+- Natural object recognition and multimodal correlation needed for live teaching.
