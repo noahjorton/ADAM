@@ -147,10 +147,15 @@ class FaceRecognizerTests(unittest.TestCase):
             app=self.app,
         )
         try:
-            match = migrated.recognize("same_person")[0]
+            with patch.object(
+                FaceRecognizer, "_capture_face_image", return_value=b"legacy-jpeg"
+            ):
+                match = migrated.recognize("same_person")[0]
             self.assertEqual(match.identity_id, legacy_id)
             self.assertEqual(match.name, "Person #1")
             self.assertEqual(match.person_number, 1)
+            self.assertEqual(migrated.get_reference_image(legacy_id), b"legacy-jpeg")
+            self.assertTrue(migrated.list_identities()[0]["has_reference_image"])
         finally:
             migrated.close()
 
