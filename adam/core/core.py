@@ -17,7 +17,7 @@ class ADAMCore:
 
     def __init__(
         self,
-        camera=0,
+        camera="/dev/video10",
         enable_eyes: bool = True,
         visual_memory_path: str | Path = "~/.adam/visual_memory.sqlite3",
         eyes=None,
