@@ -59,7 +59,8 @@ Sections:
 adam/eyes/eyes.py
 -----------------
 Purpose: Visual sensory organ. It receives frames and reports stable face
-appearance/disappearance observations. It does not own identity storage or
+first-detection plus confirmed appearance/disappearance observations. It does
+not own identity storage or
 Knowledge.
 Sections:
 - Imports: dataclasses, timestamps, threading stop signal, and callback typing.
@@ -70,7 +71,8 @@ Sections:
   confirmation threshold, and visible/pending identity state.
 - _entity(): converts a FaceMatch into ADAM's visual data structure.
 - process_frame(): compares the current frame with recent frames, confirms
-  appearances and departures, and suppresses short detection flicker.
+  records new anonymous identities immediately, confirms stable appearances
+  and departures, and suppresses short detection flicker.
 - run(): captures frames and sends confirmed observations to the callback.
 - stop(): requests the camera loop to stop.
 - shutdown(): stops the loop and closes a recognizer owned by Eyes.
@@ -299,7 +301,8 @@ CURRENT RUNTIME FLOW
 5. Eyes asks FaceRecognizer to detect and match faces.
 6. FaceRecognizer persists anonymous identity embeddings in
    ~/.adam/faces.sqlite3.
-7. Eyes emits confirmed appearance/disappearance observations.
+7. Eyes immediately emits a detected event for a newly enrolled face, then
+   emits confirmed appearance/disappearance observations after frame checks.
 8. VisualMemory stores those observations in
    ~/.adam/visual_memory.sqlite3 and adds them to Knowledge.
 9. On restart, VisualMemory reloads visual episodes and their relationships
