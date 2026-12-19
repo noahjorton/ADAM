@@ -114,6 +114,10 @@ Audio configuration:
 Ears listens to the OBS virtual source named mic_audio at 48 kHz. Moonshine
 receives mono audio. The source is selected by name, not by a changing device
 index. The model must be staged under ~/.adam/models/moonshine before runtime.
+Provision it once while network access is available with:
+  python -m moonshine_voice.download --stt --language en --root ~/.adam/models/moonshine
+Ears finds the resulting streaming_config.json and passes that model directory
+to MicTranscriber.models_from(), so ADAM runtime does not download model files.
 
 adam/emotion/
 =============
