@@ -107,13 +107,12 @@ class Ears:
         if not text or self._on_observation is None:
             return
 
+        line_id = getattr(line, "line_id", getattr(line, "id", None))
         observation = SpeechObservation(
             timestamp=datetime.now(timezone.utc).isoformat(),
             source=self.source,
             text=text,
-            line_id=(
-                str(line.id) if getattr(line, "id", None) is not None else None
-            ),
+            line_id=str(line_id) if line_id is not None else None,
             start_time=float(getattr(line, "start_time", 0.0)),
             duration=float(getattr(line, "duration", 0.0)),
         )
