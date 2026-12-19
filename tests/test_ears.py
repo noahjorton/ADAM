@@ -4,7 +4,7 @@
 import sqlite3
 import tempfile
 import unittest
-import wave
+import soundfile as sf
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -136,11 +136,11 @@ class AudioRecorderTests(unittest.TestCase):
 
             self.assertEqual(len(clips), 1)
             self.assertEqual(clips[0].duration, 0.1)
+            self.assertTrue(clips[0].file_path.endswith(".flac"))
             self.assertTrue(Path(clips[0].file_path).is_file())
-            with wave.open(clips[0].file_path, "rb") as saved:
-                self.assertEqual(saved.getnchannels(), 1)
-                self.assertEqual(saved.getframerate(), 8000)
-                self.assertEqual(saved.getnframes(), 800)
+            samples, rate = sf.read(clips[0].file_path, dtype="int16")
+            self.assertEqual(rate, 8000)
+            self.assertEqual(samples.shape, (800,))
 
 
 # AuditoryMemory: transcripts and original audio clips persist independently.
