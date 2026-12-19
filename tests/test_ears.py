@@ -76,7 +76,7 @@ class EarsTests(unittest.TestCase):
         self.backend.handlers["on_line"](
             SimpleNamespace(
                 text="Hello ADAM.",
-                id=42,
+                line_id=42,
                 start_time=1.25,
                 duration=0.8,
             )
