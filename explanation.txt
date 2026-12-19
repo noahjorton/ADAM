@@ -65,7 +65,7 @@ Knowledge.
 Sections:
 - Imports: dataclasses, timestamps, threading stop signal, and callback typing.
 - VisualEntity: normalized description of a detected face, including its UUID,
-  permanent person number, label, and match metadata.
+  optional human-supplied name, permanent person number, and match metadata.
 - VisualObservation: timestamped event emitted by Eyes.
 - Eyes.__init__(): configures the recognizer, source label, frame rate,
   confirmation threshold, and visible/pending identity state.
@@ -184,11 +184,14 @@ Sections:
 - _capture_face_image(): crops and JPEG-encodes the first detected face.
 - _store_identity() / _insert_identity(): allocate a never-reused sequential
   number and store the embedding plus one reference image in the identity row.
+  Unknown identities have no name until a human supplies one; the number is
+  separate metadata and is never used as a synthetic name.
 - enroll(): attaches an operator-supplied label and reference image to a face.
 - recognize(): matches saved templates, captures a missing reference image on
   the first post-upgrade match for legacy identities, and optionally enrolls
-  unmatched faces as Person #N.
-- list_identities(): lists identity metadata and reference-image availability.
+  unmatched faces without assigning a synthetic name.
+- list_identities(): lists identity metadata and reference-image availability;
+  the name is null until an operator identifies the person.
 - get_reference_image(): retrieves the stored reference image by UUID.
 - identify(): attaches an operator-supplied label without changing the number.
 - forget(): deletes an identity, embedding, and reference image while retaining
@@ -199,7 +202,7 @@ Identity warning:
 Similarity is not a probability. A numbered identity means a face embedding
 was stored and later matched; it does not prove a person's real-world identity.
 A human-supplied label is not independently verified. The UUID remains the
-internal identity key; the sequential number is a stable human-facing label.
+internal identity key; the sequential number is separate metadata, not a name or label.
 
 adam/mind/perception/face_recognition_demo.py
 --------------------------------------------
