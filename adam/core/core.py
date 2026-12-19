@@ -1,7 +1,8 @@
 """ADAM's runtime coordinator.
 
 The core starts and stops Mind and independent sensory organs. Eyes and Ears
-run on separate worker threads and send observations into Mind's memory faculties.
+run on separate worker threads and send observations into separate daily
+memory streams that share Mind's Knowledge graph.
 """
 
 # Runtime primitives for non-blocking organ execution and shutdown.
@@ -20,12 +21,14 @@ class ADAMCore:
         self,
         camera="/dev/video10",
         enable_eyes: bool = True,
-        visual_memory_path: str | Path = "~/.adam/visual_memory.sqlite3",
+        visual_memory_path: str | Path = "~/.adam/memory/visual",
         eyes=None,
         audio_device: str = "mic_audio",
         enable_ears: bool = True,
-        auditory_memory_path: str | Path = "~/.adam/auditory_memory.sqlite3",
+        auditory_memory_path: str | Path = "~/.adam/memory/auditory",
         ears=None,
+        legacy_visual_memory_path: str | Path = "~/.adam/visual_memory.sqlite3",
+        legacy_auditory_memory_path: str | Path = "~/.adam/auditory_memory.sqlite3",
     ):
         # Runtime configuration and observable component state.
         self.camera = camera
@@ -40,10 +43,12 @@ class ADAMCore:
         self._provided_eyes = eyes
         self._provided_ears = ears
 
-        # Mind receives separate durable stores for visual and auditory episodes.
+        # Mind owns separate daily visual/auditory directories and migration sources.
         self.components["mind"] = Mind(
             visual_memory_path=visual_memory_path,
             auditory_memory_path=auditory_memory_path,
+            legacy_visual_memory_path=legacy_visual_memory_path,
+            legacy_auditory_memory_path=legacy_auditory_memory_path,
         )
 
     # Startup: initialize Mind first, then attach independent sensory organs.
@@ -59,8 +64,6 @@ class ADAMCore:
                 eyes = self._provided_eyes or Eyes(source=f"camera_{self.camera}")
                 self.components["eyes"] = eyes
                 visual_memory = mind.faculties["memory"]
-
-                # Daemon worker keeps camera acquisition independent of Mind.
                 self._eyes_worker = Thread(
                     target=self._run_eyes,
                     args=(eyes, visual_memory.observe),
@@ -69,11 +72,10 @@ class ADAMCore:
                 )
                 self._eyes_worker.start()
             except Exception as error:
-                # Missing model files or optional packages must not kill Mind.
                 self.organ_errors["eyes"] = error
                 print(f"Eyes unavailable: {error}")
 
-        # Ears runs independently and sends completed speech to auditory memory.
+        # Ears stays independent and writes only to the auditory memory stream.
         if self.enable_ears:
             try:
                 ears = self._provided_ears or Ears(source=self.audio_device)
@@ -109,7 +111,7 @@ class ADAMCore:
             self.organ_errors["ears"] = error
             print(f"Ears stopped: {error}")
 
-    # Shutdown: stop sensory work before closing either memory database.
+    # Shutdown: stop sensory work before closing either memory stream.
     def shutdown(self):
         eyes = self.components.get("eyes")
         ears = self.components.get("ears")
