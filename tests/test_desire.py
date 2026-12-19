@@ -32,6 +32,10 @@ class DesireModuleTests(unittest.TestCase):
                 legacy_auditory_memory_path=None,
             )
             self.assertIsInstance(core.components["heart"].desire, DesireModule)
+            self.assertEqual(
+                set(core.components["heart"].faculties),
+                {"desire", "mind", "will", "emotion"},
+            )
             self.assertNotIn("desire", core.components)
             self.assertNotIn("mind", core.components)
 
