@@ -3,16 +3,16 @@
 from pathlib import Path
 
 from adam.heart.desire import DesireModule
+from adam.heart.emotion import Emotion
+from adam.heart.will import Will
 from adam.mind.mind import Mind
 
 
 class Heart:
-    """Own the inner faculties of Desire and Mind, with room for Will and Emotion.
+    """Own the distinguishable faculties of Desire, Mind, Will, and Emotion.
 
-    Desire, Mind, Will, and Emotion are distinguishable faculties within Heart,
-    not independent top-level organs or sequential stages. Will and Emotion
-    remain architectural areas to implement; this class does not invent their
-    behavior prematurely.
+    These faculties are not independent top-level organs or sequential stages.
+    They are distinct activities within the encompassing inner center.
     """
 
     def __init__(
@@ -30,6 +30,14 @@ class Heart:
             legacy_visual_memory_path=legacy_visual_memory_path,
             legacy_auditory_memory_path=legacy_auditory_memory_path,
         )
+        self.will = Will()
+        self.emotion = Emotion()
+        self.faculties = {
+            "desire": self.desire,
+            "mind": self.mind,
+            "will": self.will,
+            "emotion": self.emotion,
+        }
 
     def initialize(self):
         if self.initialized:
