@@ -32,6 +32,7 @@ class FaceRecognizerTests(unittest.TestCase):
             "different_person": [FakeFace([0.0, 1.0, 0.0])],
             "no_face": [],
             "weak_detection": [FakeFace([1.0, 0.0, 0.0], score=0.2)],
+            "another_person": [FakeFace([0.0, 0.0, 1.0])],
         }
         self.app = FakeFaceAnalysis(self.frames)
         self.recognizer = FaceRecognizer(
@@ -86,6 +87,27 @@ class FaceRecognizerTests(unittest.TestCase):
         self.assertFalse(self.recognizer.forget(identity_id))
         self.assertEqual(self.recognizer.list_identities(), [])
         self.assertFalse(self.recognizer.recognize("same_person")[0].recognized)
+
+    def test_auto_enrollment_creates_persistent_anonymous_identity(self):
+        self.recognizer.auto_enroll_unknown = True
+        first = self.recognizer.recognize("different_person")[0]
+
+        self.assertTrue(first.recognized)
+        self.assertTrue(first.new_identity)
+        self.assertEqual(first.identity_status, "unidentified")
+
+        repeated = self.recognizer.recognize("different_person")[0]
+        self.assertEqual(repeated.identity_id, first.identity_id)
+        self.assertFalse(repeated.new_identity)
+
+    def test_operator_can_identify_an_anonymous_record(self):
+        self.recognizer.auto_enroll_unknown = True
+        match = self.recognizer.recognize("different_person")[0]
+
+        self.assertTrue(self.recognizer.identify(match.identity_id, "Guest"))
+        identified = self.recognizer.recognize("different_person")[0]
+        self.assertEqual(identified.name, "Guest")
+        self.assertEqual(identified.identity_status, "identified")
 
     def test_enrollment_rejects_missing_or_weak_face(self):
         with self.assertRaises(ValueError):
