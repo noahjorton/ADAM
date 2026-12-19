@@ -149,11 +149,12 @@ adam/mind/mind.py
 Purpose: Constructs and manages Mind's cognitive faculties.
 Sections:
 - Imports: loads the Knowledge store and VisualMemory bridge.
-- Mind.__init__(): initializes the faculty registry and configures persistent
-  visual and auditory memory locations.
+- Mind.__init__(): initializes the faculty registry and configures separate
+  visual and auditory daily-memory directories and legacy database locations.
 - register_faculty(): adds a named faculty and prevents accidental overwrite.
 - initialize(): creates one shared Knowledge object, attaches VisualMemory and
-  AuditoryMemory to it, and registers all three faculties.
+  AuditoryMemory to it, and registers all three faculties. Each sensory stream
+  remains separate while both contribute to the same Knowledge graph.
 - shutdown(): closes faculty-owned resources and clears the registry.
 
 adam/mind/knowledge/
@@ -179,10 +180,10 @@ Sections:
 - forget_permanently(): permanently erases a belief and dependent knowledge.
 
 Important persistence distinction:
-Knowledge remains the in-memory cognitive representation. VisualMemory now
-persists visual episodes and their links in SQLite, then restores those
-episodes into Knowledge at startup. The general belief system is not yet
-persisted by this visual-memory database.
+Knowledge remains the in-memory cognitive representation. VisualMemory and
+AuditoryMemory persist their sensory episodes in separate daily SQLite files,
+then restore those episodes and their relationships into Knowledge at startup.
+The general belief system is not yet persisted by these sensory-memory files.
 
 adam/mind/memory/
 =================
@@ -190,33 +191,57 @@ adam/mind/memory/__init__.py
 ----------------------------
 Purpose: Public package marker for Mind's memory faculties.
 
+adam/mind/memory/daily_database.py
+----------------------------------
+Purpose: Shared SQLite connection manager for day-partitioned sensory memory.
+Sections:
+- DailyDatabaseManager.__init__(): creates one sensory stream's directory and
+  stores that stream's schema initializer.
+- local_datetime(): converts event timestamps to the host's local timezone.
+- for_timestamp(): selects or creates that date's SQLite file and returns the
+  event's local hour for storage in its row.
+- _open(): initializes a daily database once and reuses its connection.
+- existing(): opens all existing daily files in chronological filename order.
+- for_day(): opens a selected daily file for migration or inspection.
+- close(): closes every daily connection owned by the stream.
+
 adam/mind/memory/visual_memory.py
 ---------------------------------
 Purpose: Durable bridge from Eyes observations into the existing Knowledge
-memory store.
+memory store, partitioned by local calendar day.
 Sections:
-- Imports: SQLite, JSON serialization, path handling, locking, UUIDs, Knowledge.
-- VisualMemory.__init__(): opens the local database, creates observation and
-  relationship tables, and restores prior visual episodes.
-- _restore(): rebuilds Knowledge memories and same-identity links from SQLite.
-- observe(): converts a VisualObservation into a memory, persists it and its
-  relationship transactionally, and updates the shared Knowledge object.
+- VisualMemory.__init__(): configures the visual daily-file directory, performs
+  a non-destructive migration from the former single-file database, and restores
+  prior visual episodes.
+- _initialize_database(): creates visual observation and relationship tables,
+  including a 0–23 local-hour field and hour index.
+- _migrate_legacy_database(): copies old observations and their links into
+  their date-specific files without deleting the original database.
+- _restore(): rebuilds Knowledge memories and same-identity links across all
+  daily files, including relationships spanning midnight.
+- observe(): converts a VisualObservation into a memory, commits it and its
+  relationship to the correct daily file, then updates shared Knowledge.
 - encounters(): lists memory IDs associated with one face identity.
-- shutdown(): closes the database safely.
+- shutdown(): closes all daily database connections.
 
 adam/mind/memory/auditory_memory.py
 ----------------------------------
 Purpose: Durable bridge from Ears speech observations into the existing
-Knowledge memory graph.
+Knowledge memory graph, partitioned by local calendar day.
 Sections:
-- AuditoryMemory.__init__(): opens the auditory episode database, creates its
-  table and source index, and restores earlier speech observations.
-- _restore(): rebuilds speech memories in Knowledge and reconnects utterances
-  captured from the same audio source in chronological order.
-- observe(): persists a completed utterance, adds it to the shared Knowledge
-  object, and links it to the previous observation from that source.
+- AuditoryMemory.__init__(): configures the auditory daily-file directory,
+  performs a non-destructive migration from the former single-file database,
+  and restores earlier speech observations.
+- _initialize_database(): creates speech observation and relationship tables,
+  including a 0–23 local-hour field and hour index.
+- _migrate_legacy_database(): copies old speech records into date-specific
+  files while leaving the original database intact.
+- _restore(): rebuilds speech memories and source-sequence links across daily
+  files, including relationships spanning midnight.
+- observe(): persists a completed utterance in its date/hour partition, adds
+  it to shared Knowledge, and links it to the previous source observation.
 - observations(): lists saved speech memory IDs for an audio source.
-- shutdown(): closes the database safely.
+- shutdown(): closes all daily database connections.
 
 adam/mind/perception/
 =====================
@@ -377,11 +402,17 @@ CURRENT RUNTIME FLOW
 8. Ears listens to the named mic_audio OBS source and sends audio to Moonshine.
 9. Moonshine emits partial text while a person speaks and one completed line
    when the utterance ends. Only completed lines are committed to memory.
-10. VisualMemory stores visual observations in ~/.adam/visual_memory.sqlite3.
-11. AuditoryMemory stores completed speech observations in
-    ~/.adam/auditory_memory.sqlite3. Both update the same Knowledge object.
-12. On restart, both memory faculties restore their episodes and relationships
-    into Knowledge.
+10. VisualMemory stores each event in
+    ~/.adam/memory/visual/YYYY-MM-DD.sqlite3.
+11. AuditoryMemory stores each completed utterance in
+    ~/.adam/memory/auditory/YYYY-MM-DD.sqlite3. The two sensory streams remain
+    separate but update the same Knowledge object.
+12. Each row stores its local hour (0–23), indexed for hourly retrieval. Daily
+    files use the host computer's local calendar date and time.
+13. On startup, both faculties restore all daily episodes and their relationships
+    into Knowledge. Existing ~/.adam/visual_memory.sqlite3 and
+    ~/.adam/auditory_memory.sqlite3 files are copied into daily files without
+    being deleted.
 
 WHAT IS NOT IMPLEMENTED YET
 ===========================
