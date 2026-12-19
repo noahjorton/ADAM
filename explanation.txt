@@ -64,12 +64,13 @@ not own identity storage or
 Knowledge.
 Sections:
 - Imports: dataclasses, timestamps, threading stop signal, and callback typing.
-- VisualEntity: normalized description of a detected face and its matched
-  anonymous/identified identity.
+- VisualEntity: normalized description of a detected face, including its UUID,
+  permanent person number, label, and match metadata.
 - VisualObservation: timestamped event emitted by Eyes.
 - Eyes.__init__(): configures the recognizer, source label, frame rate,
   confirmation threshold, and visible/pending identity state.
-- _entity(): converts a FaceMatch into ADAM's visual data structure.
+- _entity(): converts a FaceMatch into ADAM's visual data structure and
+  preserves its permanent person number.
 - process_frame(): compares the current frame with recent frames, confirms
   records new anonymous identities immediately, confirms stable appearances
   and departures, and suppresses short detection flicker.
@@ -171,26 +172,33 @@ Purpose: Package marker for perception-related faculties.
 adam/mind/perception/face_recognition.py
 ----------------------------------------
 Purpose: Buffalo_L/InsightFace adapter. It detects faces, extracts embeddings,
-matches them against locally stored templates, and can assign anonymous IDs.
+matches them against locally stored templates, and maintains numbered identities.
 Sections:
-- FaceMatch: one detection's match result, including status and similarity.
-- FaceRecognizer.__init__(): validates settings, checks that model files are
-  provisioned locally, opens the SQLite identity database, and prepares schema.
+- FaceMatch: one detection's match result, including permanent person number,
+  identity status, and similarity.
+- FaceRecognizer.__init__(): validates settings, checks local model files,
+  opens the SQLite identity database, migrates older records, and initializes
+  the permanent number sequence.
 - _embedding(): normalizes a model embedding for cosine comparison.
-- _stored_identities(): loads saved templates.
-- _store_identity(): saves a new identity record.
-- enroll(): attaches an operator-supplied label to a face template.
-- recognize(): compares detected faces with saved templates and optionally
-  enrolls unmatched faces anonymously.
-- list_identities(): lists saved identity metadata.
-- identify(): attaches an operator-supplied label to an existing anonymous ID.
-- forget(): deletes a face identity and its embedding.
+- _stored_identities(): loads saved templates and their person numbers.
+- _capture_face_image(): crops and JPEG-encodes the first detected face.
+- _store_identity() / _insert_identity(): allocate a never-reused sequential
+  number and store the embedding plus one reference image in the identity row.
+- enroll(): attaches an operator-supplied label and reference image to a face.
+- recognize(): matches saved templates and optionally enrolls unmatched faces
+  as Person #N.
+- list_identities(): lists identity metadata and reference-image availability.
+- get_reference_image(): retrieves the stored reference image by UUID.
+- identify(): attaches an operator-supplied label without changing the number.
+- forget(): deletes an identity, embedding, and reference image while retaining
+  the sequence counter so its number is never reused.
 - close(): closes the identity database.
 
 Identity warning:
-Similarity is not a probability. An anonymous ID means a face embedding was
-stored and later matched; it does not prove a person's real-world identity.
-A human-supplied label is not independently verified.
+Similarity is not a probability. A numbered identity means a face embedding
+was stored and later matched; it does not prove a person's real-world identity.
+A human-supplied label is not independently verified. The UUID remains the
+internal identity key; the sequential number is a stable human-facing label.
 
 adam/mind/perception/face_recognition_demo.py
 --------------------------------------------
@@ -264,7 +272,7 @@ Purpose: Tests Eyes confirmation behavior and durable visual-memory storage.
 Sections:
 - Test doubles: fake matches and recognizer remove the need for a camera/model.
 - EyesTests: verifies appearance/disappearance confirmation, missed frames,
-  flicker suppression, anonymous identity propagation, and input validation.
+  flicker suppression, person-number propagation, and input validation.
 - VisualMemoryTests: verifies observation storage, same-identity links, and
   survival across a VisualMemory restart.
 
@@ -274,9 +282,9 @@ Purpose: Tests FaceRecognizer using a fake model backend and temporary SQLite
 database; no webcam or pretrained weights are required.
 Sections:
 - FakeFace and FakeFaceAnalysis: deterministic model outputs.
-- FaceRecognizerTests: tests enrollment, matching, unknown faces, automatic
-  anonymous enrollment, operator labeling, persistence, deletion, and weak or
-  missing detections.
+- FaceRecognizerTests: tests enrollment, matching, automatic numbered
+  identities, non-reused numbering, reference-image storage, operator labeling,
+  persistence, deletion, and weak or missing detections.
 
 tests/test_runtime.py
 ---------------------
@@ -299,8 +307,8 @@ CURRENT RUNTIME FLOW
 3. Mind creates one Knowledge object and a VisualMemory faculty using it.
 4. ADAMCore starts Eyes on a separate worker thread.
 5. Eyes asks FaceRecognizer to detect and match faces.
-6. FaceRecognizer persists anonymous identity embeddings in
-   ~/.adam/faces.sqlite3.
+6. FaceRecognizer persists each identity's UUID, permanent sequential number,
+   embedding, and first-detection reference image in ~/.adam/faces.sqlite3.
 7. Eyes immediately emits a detected event for a newly enrolled face, then
    emits confirmed appearance/disappearance observations after frame checks.
 8. VisualMemory stores those observations in
@@ -313,7 +321,8 @@ WHAT IS NOT IMPLEMENTED YET
 - General asynchronous organ-to-organ message transport/shared-memory bus.
 - Durable persistence for all Knowledge beliefs and non-visual memories.
 - Visual object recognition beyond faces.
-- Robust identity clustering/merging and human-confirmed identity workflows.
+- Robust identity clustering/merging and a user interface for showing reference
+  images and requesting human-supplied names.
 - Automated camera selection and hot-plug recovery.
 - Emotional weighting, memory decay, and subconscious prioritization.
 - Reasoning over visual memories to form evidence-based beliefs.
