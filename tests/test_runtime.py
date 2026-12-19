@@ -60,6 +60,8 @@ class RuntimeTests(unittest.TestCase):
                 auditory_memory_path=Path(temp_dir) / "auditory.sqlite3",
                 enable_ears=False,
                 eyes=eyes,
+                legacy_visual_memory_path=None,
+                legacy_auditory_memory_path=None,
             )
             core.initialize()
             try:
@@ -82,6 +84,8 @@ class RuntimeTests(unittest.TestCase):
                 enable_eyes=False,
                 auditory_memory_path=Path(temp_dir) / "auditory.sqlite3",
                 ears=ears,
+                legacy_visual_memory_path=None,
+                legacy_auditory_memory_path=None,
             )
             core.initialize()
             try:
@@ -124,6 +128,8 @@ class RuntimeTests(unittest.TestCase):
                 visual_memory_path=Path(temp_dir) / "memory.sqlite3",
                 auditory_memory_path=Path(temp_dir) / "auditory.sqlite3",
                 enable_ears=False,
+                legacy_visual_memory_path=None,
+                legacy_auditory_memory_path=None,
             )
             core.initialize()
             try:
