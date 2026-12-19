@@ -92,10 +92,15 @@ class EyesTests(unittest.TestCase):
                 identity_status="unidentified", new_identity=True,
             )
         ]
-        self.eyes.process_frame("first")
+        first_events = self.eyes.process_frame("first")
+        self.assertEqual(len(first_events), 1)
+        self.assertEqual(first_events[0].change, "detected")
+        self.assertTrue(first_events[0].entity.new_identity)
+
         self.recognizer.matches[0].new_identity = False
-        self.eyes.process_frame("second")
+        self.assertEqual(self.eyes.process_frame("second"), [])
         event = self.eyes.process_frame("third")[0]
+        self.assertEqual(event.change, "appeared")
         self.assertEqual(event.entity.identity_status, "unidentified")
         self.assertTrue(event.entity.new_identity)
 
