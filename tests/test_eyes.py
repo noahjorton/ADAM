@@ -89,7 +89,7 @@ class EyesTests(unittest.TestCase):
     def test_new_anonymous_identity_survives_confirmation(self):
         self.recognizer.matches = [
             FakeMatch(
-                "anonymous-1", "Unidentified person",
+                "anonymous-1", None,
                 identity_status="unidentified", new_identity=True,
                 person_number=1,
             )
@@ -145,7 +145,7 @@ class VisualMemoryTests(unittest.TestCase):
         entity = VisualEntity(
             entity_type="person",
             identity_id=identity_id,
-            label="Unidentified person",
+            label=None,
             similarity=0.0,
             bbox=(1, 2, 30, 40),
             detection_score=0.99,
