@@ -6,7 +6,8 @@ Purpose of this document
 This document describes the purpose of each Python module in the repository
 and the purpose of its meaningful sections. It is updated alongside code.
 "Organ" means a system component that senses or acts. "Faculty" means a
-capability within Mind. Eyes is an independent organ; it is not a Mind faculty.
+capability within Mind. Eyes and Ears are independent sensory organs; neither
+is a Mind faculty.
 
 PROJECT ROOT
 ============
@@ -33,19 +34,21 @@ adam/core/
 
 adam/core/core.py
 -----------------
-Purpose: Coordinates ADAM's lifecycle and connects independent organs to Mind.
+Purpose: Coordinates ADAM's lifecycle and connects independent sensory organs
+to Mind.
 Sections:
-- Imports: thread and path utilities plus Eyes and Mind.
-- ADAMCore.__init__(): stores runtime settings, component references, worker
-  state, and the persistent visual-memory path.
-- initialize(): initializes Mind first, creates Eyes, and starts its worker
-  thread with VisualMemory.observe as the callback. Failure to load Eyes does
-  not prevent the rest of Mind from starting.
-- _run_eyes(): isolates camera/model errors inside the organ worker and records
-  them in organ_errors rather than crashing the main runtime.
-- shutdown(): stops Eyes, joins its worker, closes the recognizer, then shuts
-  down Mind so the memory database is not closed while observations are being
-  written.
+- Imports: thread and path utilities plus Eyes, Ears, and Mind.
+- ADAMCore.__init__(): stores camera/audio device settings, organ enable flags,
+  injected organ references, worker state, and separate visual/auditory memory
+  paths.
+- initialize(): initializes Mind first, then starts Eyes and Ears on separate
+  worker threads. Each organ receives only its corresponding memory callback.
+  Failure to load one organ does not prevent the rest of ADAM from starting.
+- _run_eyes() / _run_ears(): isolate organ errors inside worker threads and
+  record them in organ_errors rather than crashing the runtime.
+- shutdown(): stops both organs, joins their workers, closes organ resources,
+  then shuts down Mind so memory databases are not closed during observation
+  writes.
 
 adam/eyes/
 ===========
@@ -60,8 +63,7 @@ adam/eyes/eyes.py
 -----------------
 Purpose: Visual sensory organ. It receives frames and reports stable face
 first-detection plus confirmed appearance/disappearance observations. It does
-not own identity storage or
-Knowledge.
+not own identity storage or Knowledge.
 Sections:
 - Imports: dataclasses, timestamps, threading stop signal, and callback typing.
 - VisualEntity: normalized description of a detected face, including its UUID,
@@ -77,6 +79,41 @@ Sections:
 - run(): captures frames and sends confirmed observations to the callback.
 - stop(): requests the camera loop to stop.
 - shutdown(): stops the loop and closes a recognizer owned by Eyes.
+
+adam/ears/
+==========
+
+adam/ears/__init__.py
+---------------------
+Purpose: Public import surface for the Ears organ.
+Sections:
+- Exports: exposes Ears and SpeechObservation.
+
+adam/ears/ears.py
+-----------------
+Purpose: Auditory sensory organ. It listens to a named audio input and uses
+Moonshine Voice to detect and transcribe completed speech segments.
+Sections:
+- SpeechObservation: immutable transcript event with wall-clock timestamp,
+  source, line ID, audio-relative start time, duration, and completion state.
+- Ears.__init__(): validates audio settings and stores the device, language,
+  model directory, lifecycle state, and optional test backend.
+- _find_model_path(): locates one pre-staged Moonshine streaming model. It
+  refuses to download models during ADAM runtime.
+- _create_transcriber(): configures Moonshine for the selected source,
+  language, sample rate, and mono input.
+- _on_text(): keeps partial transcription transient; it is not committed as
+  a memory.
+- _on_line(): converts a completed speech segment into SpeechObservation and
+  publishes it through the callback.
+- _on_error(): retains audio/transcription backend errors.
+- run(): loads local model assets, starts capture, and listens until stopped.
+- stop() / shutdown(): stop listening and release Moonshine resources.
+
+Audio configuration:
+Ears listens to the OBS virtual source named mic_audio at 48 kHz. Moonshine
+receives mono audio. The source is selected by name, not by a changing device
+index. The model must be staged under ~/.adam/models/moonshine before runtime.
 
 adam/emotion/
 =============
@@ -108,11 +145,11 @@ adam/mind/mind.py
 Purpose: Constructs and manages Mind's cognitive faculties.
 Sections:
 - Imports: loads the Knowledge store and VisualMemory bridge.
-- Mind.__init__(): initializes the faculty registry and configures the
-  persistent visual-memory location.
+- Mind.__init__(): initializes the faculty registry and configures persistent
+  visual and auditory memory locations.
 - register_faculty(): adds a named faculty and prevents accidental overwrite.
-- initialize(): creates one shared Knowledge object, attaches VisualMemory to
-  it, and registers both under "knowledge" and "memory".
+- initialize(): creates one shared Knowledge object, attaches VisualMemory and
+  AuditoryMemory to it, and registers all three faculties.
 - shutdown(): closes faculty-owned resources and clears the registry.
 
 adam/mind/knowledge/
@@ -161,6 +198,20 @@ Sections:
 - observe(): converts a VisualObservation into a memory, persists it and its
   relationship transactionally, and updates the shared Knowledge object.
 - encounters(): lists memory IDs associated with one face identity.
+- shutdown(): closes the database safely.
+
+adam/mind/memory/auditory_memory.py
+----------------------------------
+Purpose: Durable bridge from Ears speech observations into the existing
+Knowledge memory graph.
+Sections:
+- AuditoryMemory.__init__(): opens the auditory episode database, creates its
+  table and source index, and restores earlier speech observations.
+- _restore(): rebuilds speech memories in Knowledge and reconnects utterances
+  captured from the same audio source in chronological order.
+- observe(): persists a completed utterance, adds it to the shared Knowledge
+  object, and links it to the previous observation from that source.
+- observations(): lists saved speech memory IDs for an audio source.
 - shutdown(): closes the database safely.
 
 adam/mind/perception/
@@ -270,6 +321,11 @@ is currently present.
 
 TESTS
 =====
+tests/test_ears.py
+------------------
+Purpose: Tests Ears source configuration, completed-line conversion, offline
+model resolution, and auditory-memory persistence.
+
 tests/test_eyes.py
 ------------------
 Purpose: Tests Eyes confirmation behavior and durable visual-memory storage.
@@ -295,8 +351,8 @@ tests/test_runtime.py
 Purpose: Tests ADAMCore/Mind wiring without camera hardware.
 Sections:
 - FakeEyes: stand-in for the Eyes organ.
-- RuntimeTests: verifies callback wiring, startup/shutdown order, and the
-  ability to run Mind without Eyes.
+- RuntimeTests: verifies visual and auditory callback wiring, startup/shutdown
+  order, and the ability to run Mind without either sensory organ.
 
 .github/workflows/tests.yml
 ---------------------------
@@ -309,24 +365,30 @@ CURRENT RUNTIME FLOW
 1. main.py starts ADAMCore.
 2. ADAMCore initializes Mind.
 3. Mind creates one Knowledge object and a VisualMemory faculty using it.
-4. ADAMCore starts Eyes on a separate worker thread.
+4. ADAMCore starts Eyes and Ears on separate worker threads.
 5. Eyes asks FaceRecognizer to detect and match faces.
 6. FaceRecognizer persists each identity's UUID, permanent sequential number,
    embedding, and first-detection reference image in ~/.adam/faces.sqlite3.
-7. Eyes immediately emits a detected event for a newly enrolled face, then
-   emits confirmed appearance/disappearance observations after frame checks.
-8. VisualMemory stores those observations in
-   ~/.adam/visual_memory.sqlite3 and adds them to Knowledge.
-9. On restart, VisualMemory reloads visual episodes and their relationships
-   into Knowledge.
+7. Eyes emits first-detection and confirmed appearance/disappearance events.
+8. Ears listens to the named mic_audio OBS source and sends audio to Moonshine.
+9. Moonshine emits partial text while a person speaks and one completed line
+   when the utterance ends. Only completed lines are committed to memory.
+10. VisualMemory stores visual observations in ~/.adam/visual_memory.sqlite3.
+11. AuditoryMemory stores completed speech observations in
+    ~/.adam/auditory_memory.sqlite3. Both update the same Knowledge object.
+12. On restart, both memory faculties restore their episodes and relationships
+    into Knowledge.
 
 WHAT IS NOT IMPLEMENTED YET
 ===========================
 - General asynchronous organ-to-organ message transport/shared-memory bus.
 - Durable persistence for all Knowledge beliefs and non-visual memories.
+- General environmental sound classification and non-speech acoustic perception.
+- Speaker diarization and voice-to-face association; a transcript does not
+  establish who spoke it.
 - Visual object recognition beyond faces.
 - Robust identity clustering/merging and a user interface for showing reference
   images and requesting human-supplied names.
-- Automated camera selection and hot-plug recovery.
+- Automated camera/audio device selection and hot-plug recovery.
 - Emotional weighting, memory decay, and subconscious prioritization.
-- Reasoning over visual memories to form evidence-based beliefs.
+- Reasoning over visual and auditory memories to form evidence-based beliefs.
