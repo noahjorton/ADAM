@@ -192,20 +192,39 @@ A human-supplied label is not independently verified.
 
 adam/mind/perception/face_recognition_demo.py
 --------------------------------------------
-Purpose: Interactive still-image/webcam demonstration for enrolling and
-recognizing faces. It is a demo, not ADAM's runtime coordinator.
+Purpose: Interactive camera demonstration for enrolling and recognizing faces.
+Sections:
+- Imports: optional OpenCV and FaceRecognizer are loaded inside main().
+- main(): opens the camera and recognizer, reads frames, displays match boxes,
+  accepts an operator-supplied name when exactly one face is visible, and
+  closes resources in a finally block.
+- Script entry point: runs the demo only when executed directly.
 
 adam/mind/perception/mirror.py
 -----------------------------
-Purpose: Existing perception/mirror module. Inspect its implementation before
-depending on it; it is separate from the Eyes organ.
+Purpose: Experimental 3D face-mesh display using MediaPipe and Open3D.
+Sections:
+- main(): loads optional dependencies and creates the face-mesh detector.
+- Camera and visualization state: opens the webcam and tracks the Open3D
+  visualizer, mesh geometry, and smoothing state.
+- Frame loop: detects facial landmarks, smooths landmark movement, and updates
+  the 3D mesh while displaying the camera image.
+- Resource cleanup: releases the camera, visualization window, and MediaPipe
+  graph.
+- Script entry point: importing the module does not open a camera.
 
 adam/mind/perception/perception.py
 ---------------------------------
-Purpose: Earlier CLIP-based visual experiment. The current file loads a model
-and opens a camera at module import time, then classifies light/dark frames.
-It is a standalone experiment, not integrated into Mind or ADAMCore. Importing
-it currently has side effects; do not import it from runtime modules.
+Purpose: Earlier CLIP-based visual experiment that classifies a camera scene as
+bright or dark. It is separate from the Eyes face-recognition organ.
+Sections:
+- main(): loads OpenCV, Torch, Pillow, and Transformers only when executed.
+- Model setup: loads CLIP and defines the two text concepts being compared.
+- Camera setup: opens the default webcam and validates it.
+- Perception loop: converts each frame to RGB, runs image/text inference,
+  chooses the stronger light/dark label, and displays its confidence.
+- Resource cleanup: releases the camera and closes the display window.
+- Script entry point: importing the module does not load a model or camera.
 
 adam/mind/communication/
 ========================
