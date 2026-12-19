@@ -1,9 +1,12 @@
+import tempfile
 import unittest
+from pathlib import Path
 
 from adam.eyes import Eyes
 from adam.mind.memory.visual_memory import VisualMemory
 
 
+# Test doubles: deterministic face matches without a webcam or model weights.
 class FakeMatch:
     def __init__(
         self, identity_id, name="Person", similarity=0.9,
@@ -30,6 +33,7 @@ class FakeRecognizer:
         return self.matches
 
 
+# Eyes behavior: confirm presence and absence across consecutive frames.
 class EyesTests(unittest.TestCase):
     def setUp(self):
         self.recognizer = FakeRecognizer()
@@ -119,27 +123,40 @@ class EyesTests(unittest.TestCase):
             Eyes(recognizer=self.recognizer, frame_interval=-1)
 
 
+# Visual memory: verify knowledge links and persistence across process restarts.
 class VisualMemoryTests(unittest.TestCase):
-    def test_records_and_links_encounters(self):
-        memory = VisualMemory()
-        eyes = Eyes(recognizer=FakeRecognizer(), confirm_frames=1)
-        recognizer = eyes.recognizer
-        recognizer.matches = [FakeMatch(
-            "anonymous-1", "Unidentified person",
-            identity_status="unidentified", new_identity=True,
-        )]
-        first = eyes.process_frame("frame-1")[0]
-        first_id = memory.observe(first)
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.database = Path(self.temp_dir.name) / "visual_memory.sqlite3"
 
-        recognizer.matches = []
-        eyes.process_frame("frame-2")
+    def tearDown(self):
+        self.temp_dir.cleanup()
 
-        recognizer.matches = [FakeMatch(
-            "anonymous-1", "Unidentified person",
+    def _observation(self, identity_id, change="appeared"):
+        from adam.eyes import VisualEntity, VisualObservation
+        entity = VisualEntity(
+            entity_type="person",
+            identity_id=identity_id,
+            label="Unidentified person",
+            similarity=0.0,
+            bbox=(1, 2, 30, 40),
+            detection_score=0.99,
             identity_status="unidentified",
-        )]
-        second = eyes.process_frame("frame-3")[0]
-        second_id = memory.observe(second)
+            new_identity=True,
+        )
+        return VisualObservation(
+            timestamp="2026-12-18T12:00:00+00:00",
+            source="test_camera",
+            change=change,
+            entity=entity,
+        )
+
+    def test_records_and_links_encounters(self):
+        memory = VisualMemory(database_path=self.database)
+        first_id = memory.observe(self._observation("anonymous-1"))
+        second_id = memory.observe(
+            self._observation("anonymous-1", "disappeared")
+        )
 
         self.assertEqual(len(memory.encounters("anonymous-1")), 2)
         self.assertIn(first_id, memory.knowledge.memories)
@@ -152,6 +169,30 @@ class VisualMemoryTests(unittest.TestCase):
             memory.knowledge.recall(first_id)["entity"]["identity_status"],
             "unidentified",
         )
+        memory.shutdown()
+
+    def test_memories_and_links_survive_restart(self):
+        first = VisualMemory(database_path=self.database)
+        first_id = first.observe(self._observation("anonymous-2"))
+        second_id = first.observe(
+            self._observation("anonymous-2", "disappeared")
+        )
+        first.shutdown()
+
+        restored = VisualMemory(database_path=self.database)
+        try:
+            self.assertEqual(
+                restored.encounters("anonymous-2"),
+                [first_id, second_id],
+            )
+            self.assertIn(first_id, restored.knowledge.memories)
+            self.assertIn(second_id, restored.knowledge.memories)
+            self.assertEqual(
+                restored.knowledge.memory_relationships[(first_id, second_id)],
+                "same_face_identity_encounter",
+            )
+        finally:
+            restored.shutdown()
 
 
 if __name__ == "__main__":
