@@ -1,1 +1,5 @@
-"""Emotion is a distinct faculty within Heart.\n\nThe emotional faculty has not yet been implemented.\n"""\n
+"""Emotion is a distinct faculty within Heart."""
+
+from adam.heart.emotion.emotion import Emotion
+
+__all__ = ["Emotion"]
