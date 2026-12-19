@@ -1,8 +1,8 @@
-"""ADAM's visual organ: continuous input with change-based reporting.
+"""ADAM's visual organ.
 
-The eyes sample frames continuously, but emit observations only after a
-recognized identity has consistently entered or left the visual field.
-Per-frame detections are not forwarded to the rest of ADAM.
+Eyes detects faces and emits confirmed appearance/disappearance observations.
+It does not own memory or knowledge; observations are handed to downstream
+faculties through the callback supplied to run().
 """
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -18,6 +18,8 @@ class VisualEntity:
     similarity: float
     bbox: tuple[int, int, int, int]
     detection_score: float
+    identity_status: str = "identified"
+    new_identity: bool = False
 
 
 @dataclass(frozen=True)
@@ -31,8 +33,9 @@ class VisualObservation:
 class Eyes:
     """Continuously inspect frames and report confirmed identity changes.
 
-    A recognizer is injected so the eyes do not depend on a particular model.
-    When omitted, the Buffalo_L FaceRecognizer is initialized lazily.
+    Unknown faces are automatically enrolled as anonymous identities when
+    Eyes creates its own FaceRecognizer. Injected recognizers retain their
+    configured behavior, which keeps model choice and testing independent.
     """
 
     def __init__(
@@ -44,13 +47,17 @@ class Eyes:
     ):
         if frame_interval < 0:
             raise ValueError("frame_interval cannot be negative")
-        if not isinstance(confirm_frames, int) or isinstance(confirm_frames, bool) or confirm_frames < 1:
+        if (
+            not isinstance(confirm_frames, int)
+            or isinstance(confirm_frames, bool)
+            or confirm_frames < 1
+        ):
             raise ValueError("confirm_frames must be a positive integer")
 
         self._owns_recognizer = recognizer is None
         if recognizer is None:
             from adam.mind.perception.face_recognition import FaceRecognizer
-            recognizer = FaceRecognizer()
+            recognizer = FaceRecognizer(auto_enroll_unknown=True)
 
         self.recognizer = recognizer
         self.source = source
@@ -67,10 +74,12 @@ class Eyes:
         return VisualEntity(
             entity_type="person",
             identity_id=match.identity_id,
-            label=match.name,
+            label=match.name or "Unidentified person",
             similarity=float(match.similarity),
             bbox=tuple(match.bbox),
             detection_score=float(match.detection_score),
+            identity_status=getattr(match, "identity_status", "identified"),
+            new_identity=bool(getattr(match, "new_identity", False)),
         )
 
     def process_frame(self, frame) -> list[VisualObservation]:
@@ -79,7 +88,8 @@ class Eyes:
         for match in self.recognizer.recognize(frame):
             if not match.recognized:
                 continue
-            current[match.identity_id] = self._entity(match)
+            entity = self._entity(match)
+            current[entity.identity_id] = entity
 
         now = datetime.now(timezone.utc).isoformat()
         observations = []
@@ -88,10 +98,17 @@ class Eyes:
             self._missing_streak.pop(identity_id, None)
 
             if identity_id in self._visible:
-                # Keep the latest position and confidence for a later departure event.
                 self._visible[identity_id] = entity
                 continue
 
+            previous = self._pending_entities.get(identity_id)
+            if previous and previous.new_identity:
+                entity = VisualEntity(
+                    **{
+                        **entity.__dict__,
+                        "new_identity": True,
+                    }
+                )
             self._present_streak[identity_id] = (
                 self._present_streak.get(identity_id, 0) + 1
             )
@@ -119,7 +136,6 @@ class Eyes:
                 self._visible.pop(identity_id, None)
                 self._missing_streak.pop(identity_id, None)
 
-        # A face that flickers in and out before confirmation never becomes visible.
         for identity_id in list(self._present_streak):
             if identity_id not in current:
                 self._present_streak.pop(identity_id, None)
@@ -127,12 +143,8 @@ class Eyes:
 
         return observations
 
-    def run(
-        self,
-        on_observation: Callable[[VisualObservation], None],
-        camera=0,
-    ):
-        """Read camera frames until stop() is called; callback only on changes."""
+    def run(self, on_observation: Callable[[VisualObservation], None], camera=0):
+        """Read camera frames until stop() is called; callback on confirmed changes."""
         import time
         import cv2
 
