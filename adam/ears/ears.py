@@ -7,7 +7,8 @@ segments into observations. It does not own memory, reasoning, or identity.
 # Data contracts and lifecycle primitives for continuous audio perception.
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from threading import Event
+from pathlib import Path
+from threading import Event, RLock
 from typing import Callable
 
 
@@ -34,6 +35,7 @@ class Ears:
         sample_rate: int = 48000,
         channels: int = 1,
         transcriber_factory=None,
+        model_root: str | Path = "~/.adam/models/moonshine",
     ):
         # Input configuration and injectable backend for hardware-free tests.
         if not source:
@@ -50,6 +52,8 @@ class Ears:
         self.sample_rate = sample_rate
         self.channels = channels
         self._transcriber_factory = transcriber_factory
+        self.model_root = Path(model_root).expanduser()
+        self._transcriber_lock = RLock()
         self._transcriber = None
         self._on_observation = None
         self._stop_event = Event()
@@ -57,15 +61,35 @@ class Ears:
         self.current_text = ""
         self.error = None
 
+    # Model resolution: require pre-staged streaming weights; never download at runtime.
+    def _find_model_path(self) -> Path:
+        model_configs = list(self.model_root.rglob("streaming_config.json"))
+        if not model_configs:
+            raise FileNotFoundError(
+                "Moonshine model is not staged. Run "
+                "'python -m moonshine_voice.download --stt --language en "
+                "--root ~/.adam/models/moonshine' before starting ADAM."
+            )
+        if len(model_configs) > 1:
+            raise RuntimeError(
+                f"Multiple Moonshine streaming models found under {self.model_root}; "
+                "keep one model in this directory."
+            )
+        return model_configs[0].parent
+
     # Backend construction: bind Moonshine to the isolated OBS audio source.
     def _create_transcriber(self):
         factory = self._transcriber_factory
+        model_path = None
         if factory is None:
             from moonshine_voice import MicTranscriber
             factory = MicTranscriber
+            model_path = self._find_model_path()
 
         transcriber = factory()
         transcriber.language(self.language)
+        if model_path is not None:
+            transcriber.models_from(str(model_path))
         transcriber.device(self.source)
         transcriber.samplerate(self.sample_rate)
         transcriber.channels(self.channels)
@@ -112,21 +136,22 @@ class Ears:
         self._transcriber = self._create_transcriber()
 
         try:
-            # First launch downloads the English model; later launches use cache.
-            self._transcriber.load()
-            if self._stop_event.is_set():
-                return
-
-            self._transcriber.start()
-            self.ready.set()
+            # Model files are already on disk; load() does not need network access.
+            with self._transcriber_lock:
+                self._transcriber.load()
+                if self._stop_event.is_set():
+                    return
+                self._transcriber.start()
+                self.ready.set()
             self._stop_event.wait()
         finally:
             self.ready.clear()
-            if self._transcriber is not None:
-                try:
-                    self._transcriber.stop()
-                except Exception:
-                    pass
+            with self._transcriber_lock:
+                if self._transcriber is not None:
+                    try:
+                        self._transcriber.stop()
+                    except Exception:
+                        pass
 
     # Lifecycle controls: signal the listening loop and release model resources.
     def stop(self):
@@ -134,7 +159,8 @@ class Ears:
 
     def shutdown(self):
         self.stop()
-        if self._transcriber is not None:
-            self._transcriber.close()
-            self._transcriber = None
+        with self._transcriber_lock:
+            if self._transcriber is not None:
+                self._transcriber.close()
+                self._transcriber = None
         self._on_observation = None
