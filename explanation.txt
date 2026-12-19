@@ -152,12 +152,12 @@ Purpose: Encompassing inner center that owns Desire, Mind, Will, and Emotion.
 These remain distinguishable faculties within one Heart, not separate top-level
 organs or sequential stages.
 Sections:
-- Heart.__init__(): creates the Desire faculty and the Mind faculty.
+- Heart.__init__(): creates and registers all four inner faculties.
 - initialize(): initializes Mind and its Knowledge/memory faculties.
 - shutdown(): closes Mind-owned resources.
 
-Desire is implemented as a foundational store. Will and Emotion are represented
-as faculties within Heart but do not yet have behavioral implementations.
+Desire and Mind have working foundations. Will and Emotion now have explicit
+faculty classes, but their internal behavior has not yet been implemented.
 
 adam/heart/desire.py
 --------------------
@@ -174,15 +174,23 @@ adam/heart/emotion/
 ===================
 adam/heart/emotion/__init__.py
 -----------------------------
-Purpose: Marks Emotion as a distinct faculty within Heart. Its implementation
-is not present yet.
+Purpose: Public interface for the Emotion faculty within Heart.
+
+adam/heart/emotion/emotion.py
+-----------------------------
+Purpose: Defines the Emotion faculty placeholder. Its internal model is not
+implemented yet.
 
 adam/heart/will/
 ================
 adam/heart/will/__init__.py
 ---------------------------
-Purpose: Marks Will as a distinct faculty within Heart. Its implementation
-is not present yet.
+Purpose: Public interface for the Will faculty within Heart.
+
+adam/heart/will/will.py
+-----------------------
+Purpose: Defines the Will faculty placeholder. Its internal model is not
+implemented yet.
 
 adam/learning/
 ==============
