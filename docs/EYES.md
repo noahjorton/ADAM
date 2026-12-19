@@ -12,6 +12,20 @@ that match an anonymous identity reuse its ID. A human can attach a label with
 `FaceRecognizer.identify(identity_id, name)`. This records an operator-supplied
 label; it does not verify the person's real-world identity.
 
+## Runtime integration and durable memory
+
+ADAMCore initializes Mind, then starts Eyes on a separate worker thread. Mind
+owns one Knowledge instance and a VisualMemory faculty. The worker passes
+confirmed observations to VisualMemory; SQLite access is synchronized so the
+recognizer and memory callback can safely run outside the main thread.
+
+Visual encounters are stored in `~/.adam/visual_memory.sqlite3` and reloaded
+into Knowledge when ADAM starts again. Face templates remain separate in
+`~/.adam/faces.sqlite3`.
+
+Start the integrated runtime with `python main.py`. If the face model or camera
+is unavailable, Mind still starts and the error is recorded by ADAMCore.
+
 ## Connecting Eyes to memory
 
 The existing Knowledge engine is the memory store. VisualMemory is the bridge
