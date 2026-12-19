@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 from adam.core.core import ADAMCore
+from adam.ears import SpeechObservation
 
 
 # Fake organ: prove the runtime wires the observation callback without hardware.
@@ -28,7 +29,27 @@ class FakeEyes:
         self.closed = True
 
 
-# Runtime lifecycle: Mind initializes before Eyes and closes after it.
+# Fake auditory organ: expose its callback without opening an audio device.
+class FakeEars:
+    def __init__(self):
+        from threading import Event
+        self.callback = None
+        self.ready = Event()
+        self.stopped = False
+        self.closed = False
+
+    def run(self, on_observation):
+        self.callback = on_observation
+        self.ready.set()
+
+    def stop(self):
+        self.stopped = True
+
+    def shutdown(self):
+        self.closed = True
+
+
+# Runtime lifecycle: Mind initializes before organs and closes after them.
 class RuntimeTests(unittest.TestCase):
     def test_core_connects_eyes_to_durable_visual_memory(self):
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -36,6 +57,8 @@ class RuntimeTests(unittest.TestCase):
             core = ADAMCore(
                 camera=7,
                 visual_memory_path=Path(temp_dir) / "memory.sqlite3",
+                auditory_memory_path=Path(temp_dir) / "auditory.sqlite3",
+                enable_ears=False,
                 eyes=eyes,
             )
             core.initialize()
@@ -52,6 +75,39 @@ class RuntimeTests(unittest.TestCase):
             self.assertTrue(eyes.closed)
             self.assertFalse(core.initialized)
 
+    def test_core_connects_ears_to_durable_auditory_memory(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            ears = FakeEars()
+            core = ADAMCore(
+                enable_eyes=False,
+                auditory_memory_path=Path(temp_dir) / "auditory.sqlite3",
+                ears=ears,
+            )
+            core.initialize()
+            try:
+                self.assertTrue(ears.ready.wait(timeout=1))
+                self.assertIn("auditory_memory", core.components["mind"].faculties)
+                observation = SpeechObservation(
+                    timestamp="2026-12-18T12:00:00+00:00",
+                    source="mic_audio",
+                    text="Hello ADAM.",
+                    line_id="line-1",
+                    start_time=0.0,
+                    duration=0.8,
+                )
+                memory_id = ears.callback(observation)
+                # The callback persists the event in the same Knowledge graph.
+                memory = core.components["mind"].faculties["auditory_memory"]
+                self.assertEqual(
+                    memory.knowledge.recall(memory_id)["text"],
+                    "Hello ADAM.",
+                )
+            finally:
+                core.shutdown()
+
+            self.assertTrue(ears.stopped)
+            self.assertTrue(ears.closed)
+
     def test_perception_experiments_are_safe_to_import(self):
         for module_name in (
             "adam.mind.perception.perception",
@@ -66,6 +122,8 @@ class RuntimeTests(unittest.TestCase):
             core = ADAMCore(
                 enable_eyes=False,
                 visual_memory_path=Path(temp_dir) / "memory.sqlite3",
+                auditory_memory_path=Path(temp_dir) / "auditory.sqlite3",
+                enable_ears=False,
             )
             core.initialize()
             try:
