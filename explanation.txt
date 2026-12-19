@@ -446,7 +446,7 @@ CURRENT RUNTIME FLOW
 2. ADAMCore constructs DesireModule as an independent component, separate from
    Mind, Heart, and Emotion. The module currently provides a basic desire store.
 3. ADAMCore initializes Mind.
-3. Mind creates one Knowledge object and a VisualMemory faculty using it.
+4. Mind creates one Knowledge object and a VisualMemory faculty using it.
 4. ADAMCore starts Eyes and Ears on separate worker threads.
 5. Eyes asks FaceRecognizer to detect and match faces.
 6. FaceRecognizer persists each identity's UUID, permanent sequential number,
