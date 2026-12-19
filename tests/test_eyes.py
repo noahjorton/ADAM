@@ -1,6 +1,6 @@
 import unittest
 
-from adam.mind.perception.eyes import Eyes
+from adam.eyes import Eyes
 
 
 class FakeMatch:
