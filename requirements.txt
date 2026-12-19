@@ -114,3 +114,6 @@ websocket-client==1.8.0
 opencv-python
 mediapipe
 open3d
+
+# On-device streaming speech recognition for ADAM's Ears organ.
+moonshine-voice==0.1.6
