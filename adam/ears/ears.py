@@ -1,18 +1,20 @@
 """ADAM's auditory organ.
 
-Ears captures audio from a selected input device and converts completed speech
-segments into observations. It does not own memory, reasoning, or identity.
+Ears captures raw audio and independently derives completed speech transcripts.
+The two outputs remain distinct sensory observations.
 """
 
-# Data contracts and lifecycle primitives for continuous audio perception.
+# Speech contracts, recording integration, and continuous organ lifecycle.
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import Event, RLock
 from typing import Callable
 
+from adam.ears.audio_recorder import AudioRecorder
 
-# Speech observation: one completed utterance with its audio-relative timing.
+
+# Speech observation: one completed utterance interpreted from the audio stream.
 @dataclass(frozen=True)
 class SpeechObservation:
     timestamp: str
@@ -24,9 +26,9 @@ class SpeechObservation:
     complete: bool = True
 
 
-# Auditory organ: capture and transcription stay outside Mind.
+# Auditory organ: preserve raw sound while Moonshine independently transcribes it.
 class Ears:
-    """Listen continuously and publish completed speech observations."""
+    """Listen continuously, record audio clips, and publish completed transcripts."""
 
     def __init__(
         self,
@@ -36,8 +38,12 @@ class Ears:
         channels: int = 1,
         transcriber_factory=None,
         model_root: str | Path = "~/.adam/models/moonshine",
+        recording_directory: str | Path = "~/.adam/memory/auditory/audio",
+        record_audio: bool = True,
+        clip_seconds: int = 15,
+        recorder_factory=None,
     ):
-        # Input configuration and injectable backend for hardware-free tests.
+        # Input configuration and injectable backends for hardware-free tests.
         if not source:
             raise ValueError("source must be a non-empty audio device name")
         if not language:
@@ -53,9 +59,22 @@ class Ears:
         self.channels = channels
         self._transcriber_factory = transcriber_factory
         self.model_root = Path(model_root).expanduser()
+        self.record_audio = record_audio
+        recorder_type = recorder_factory or AudioRecorder
+        self._recorder = (
+            recorder_type(
+                source=source,
+                output_directory=recording_directory,
+                sample_rate=sample_rate,
+                channels=channels,
+                clip_seconds=clip_seconds,
+            )
+            if record_audio else None
+        )
         self._transcriber_lock = RLock()
         self._transcriber = None
         self._on_observation = None
+        self._on_audio_clip = None
         self._stop_event = Event()
         self.ready = Event()
         self.current_text = ""
@@ -77,7 +96,7 @@ class Ears:
             )
         return model_configs[0].parent
 
-    # Backend construction: bind Moonshine to the isolated OBS audio source.
+    # Backend construction: bind Moonshine to the selected audio input source.
     def _create_transcriber(self):
         factory = self._transcriber_factory
         model_path = None
@@ -121,21 +140,38 @@ class Ears:
         except Exception as error:
             self.error = error
 
+    # Recording callback: send saved WAV clip metadata to auditory memory.
+    def _on_audio_clip(self, clip):
+        if self._on_audio_clip is None:
+            return
+        try:
+            self._on_audio_clip(clip)
+        except Exception as error:
+            self.error = error
+
     # Error boundary: retain backend errors for the runtime supervisor.
     def _on_error(self, error):
         self.error = error
 
-    # Acquisition loop: load the model, open the selected source, and listen.
-    def run(self, on_observation: Callable[[SpeechObservation], None]):
-        """Listen until stop() is called; publish each completed speech segment."""
+    # Acquisition loop: raw recording and speech recognition run independently.
+    def run(
+        self,
+        on_observation: Callable[[SpeechObservation], None],
+        on_audio_clip: Callable | None = None,
+    ):
+        """Listen until stopped, publishing recordings and completed transcripts."""
         self._stop_event.clear()
         self._on_observation = on_observation
+        self._on_audio_clip = on_audio_clip
         self.current_text = ""
         self.error = None
         self._transcriber = self._create_transcriber()
 
         try:
-            # Model files are already on disk; load() does not need network access.
+            # Start raw capture separately; its WAV files are not derived from text.
+            if self._recorder is not None:
+                self._recorder.start(self._on_audio_clip)
+            # Model files are already staged; load() does not need network access.
             with self._transcriber_lock:
                 self._transcriber.load()
                 if self._stop_event.is_set():
@@ -151,15 +187,22 @@ class Ears:
                         self._transcriber.stop()
                     except Exception:
                         pass
+            if self._recorder is not None:
+                self._recorder.stop()
+                if self._recorder.error is not None:
+                    self.error = self._recorder.error
 
-    # Lifecycle controls: signal the listening loop and release model resources.
+    # Lifecycle controls: stop capture and close the recognition backend.
     def stop(self):
         self._stop_event.set()
 
     def shutdown(self):
         self.stop()
+        if self._recorder is not None:
+            self._recorder.stop()
         with self._transcriber_lock:
             if self._transcriber is not None:
                 self._transcriber.close()
                 self._transcriber = None
         self._on_observation = None
+        self._on_audio_clip = None

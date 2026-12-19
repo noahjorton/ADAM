@@ -34,6 +34,7 @@ class ADAMCore:
         self.camera = camera
         self.enable_eyes = enable_eyes
         self.audio_device = audio_device
+        self.auditory_memory_path = Path(auditory_memory_path).expanduser()
         self.enable_ears = enable_ears
         self.initialized = False
         self.components = {}
@@ -78,12 +79,15 @@ class ADAMCore:
         # Ears stays independent and writes only to the auditory memory stream.
         if self.enable_ears:
             try:
-                ears = self._provided_ears or Ears(source=self.audio_device)
+                ears = self._provided_ears or Ears(
+                    source=self.audio_device,
+                    recording_directory=self.auditory_memory_path / "audio",
+                )
                 self.components["ears"] = ears
                 auditory_memory = mind.faculties["auditory_memory"]
                 self._ears_worker = Thread(
                     target=self._run_ears,
-                    args=(ears, auditory_memory.observe),
+                    args=(ears, auditory_memory.observe, auditory_memory.observe_audio_clip),
                     name="adam-ears",
                     daemon=True,
                 )
@@ -104,9 +108,9 @@ class ADAMCore:
             print(f"Eyes stopped: {error}")
 
     # Worker boundary: isolate audio/model errors from the runtime supervisor.
-    def _run_ears(self, ears, on_observation):
+    def _run_ears(self, ears, on_observation, on_audio_clip):
         try:
-            ears.run(on_observation)
+            ears.run(on_observation, on_audio_clip)
         except Exception as error:
             self.organ_errors["ears"] = error
             print(f"Ears stopped: {error}")

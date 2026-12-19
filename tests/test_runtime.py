@@ -4,6 +4,7 @@
 import importlib
 import tempfile
 import unittest
+from types import SimpleNamespace
 from pathlib import Path
 
 from adam.core.core import ADAMCore
@@ -38,8 +39,9 @@ class FakeEars:
         self.stopped = False
         self.closed = False
 
-    def run(self, on_observation):
+    def run(self, on_observation, on_audio_clip=None):
         self.callback = on_observation
+        self.audio_callback = on_audio_clip
         self.ready.set()
 
     def stop(self):
@@ -105,6 +107,21 @@ class RuntimeTests(unittest.TestCase):
                 self.assertEqual(
                     memory.knowledge.recall(memory_id)["text"],
                     "Hello ADAM.",
+                )
+                self.assertIsNotNone(ears.audio_callback)
+                clip_id = ears.audio_callback(
+                    SimpleNamespace(
+                        timestamp="2026-12-18T12:00:01+00:00",
+                        source="mic_audio",
+                        file_path="/tmp/test-audio.wav",
+                        duration=1.0,
+                        sample_rate=48000,
+                        channels=1,
+                    )
+                )
+                self.assertEqual(
+                    memory.knowledge.recall(clip_id)["kind"],
+                    "audio_clip",
                 )
             finally:
                 core.shutdown()

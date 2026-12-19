@@ -1,14 +1,16 @@
-"""Tests for Ears and its durable auditory-memory bridge."""
+"""Tests for raw audio recording, speech transcription, and auditory memory."""
 
-# Test utilities and the organ/memory contracts.
+# Standard test tools and the two independent auditory memory paths.
 import sqlite3
 import tempfile
-from datetime import datetime, timedelta
 import unittest
+import soundfile as sf
+from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
 from adam.ears import Ears
+from adam.ears.audio_recorder import AudioRecorder
 from adam.mind.knowledge.knowledge import Knowledge
 from adam.mind.memory.auditory_memory import AuditoryMemory
 
@@ -58,11 +60,11 @@ class FakeTranscriber:
         self.closed = True
 
 
-# Ears: verify configuration and conversion of completed Moonshine lines.
+# Ears: verify Moonshine configuration and completed transcript conversion.
 class EarsTests(unittest.TestCase):
     def setUp(self):
         self.backend = FakeTranscriber()
-        self.ears = Ears(transcriber_factory=lambda: self.backend)
+        self.ears = Ears(transcriber_factory=lambda: self.backend, record_audio=False)
 
     def test_uses_named_mic_audio_source_and_mono_capture(self):
         self.ears._create_transcriber()
@@ -71,7 +73,7 @@ class EarsTests(unittest.TestCase):
         self.assertEqual(self.backend.handlers["channels"], 1)
         self.assertEqual(self.backend.handlers["language"], "en")
 
-    def test_completed_line_becomes_speech_observation(self):
+    def test_completed_line_becomes_transcript_observation(self):
         observations = []
         self.ears._on_observation = observations.append
         self.ears._create_transcriber()
@@ -83,7 +85,6 @@ class EarsTests(unittest.TestCase):
                 duration=0.8,
             )
         )
-
         self.assertEqual(len(observations), 1)
         self.assertEqual(observations[0].text, "Hello ADAM.")
         self.assertEqual(observations[0].line_id, "42")
@@ -91,7 +92,7 @@ class EarsTests(unittest.TestCase):
         self.assertEqual(observations[0].duration, 0.8)
         self.assertTrue(observations[0].complete)
 
-    def test_partial_text_is_not_committed_as_an_observation(self):
+    def test_partial_text_is_not_committed_as_a_transcript(self):
         self.ears._on_text("Hello")
         self.assertEqual(self.ears.current_text, "Hello")
 
@@ -100,12 +101,12 @@ class EarsTests(unittest.TestCase):
             model_dir = Path(temp_dir) / "download.moonshine.ai" / "model" / "medium-streaming-en" / "version"
             model_dir.mkdir(parents=True)
             (model_dir / "streaming_config.json").write_text("{}")
-            ears = Ears(model_root=temp_dir)
+            ears = Ears(model_root=temp_dir, record_audio=False)
             self.assertEqual(ears._find_model_path(), model_dir)
 
     def test_requires_model_to_be_staged_before_runtime(self):
         with tempfile.TemporaryDirectory() as temp_dir:
-            ears = Ears(model_root=temp_dir)
+            ears = Ears(model_root=temp_dir, record_audio=False)
             with self.assertRaises(FileNotFoundError):
                 ears._find_model_path()
 
@@ -114,11 +115,39 @@ class EarsTests(unittest.TestCase):
             Ears(channels=2)
 
 
-# AuditoryMemory: persist speech events and restore them into shared Knowledge.
-class AuditoryMemoryTests(unittest.TestCase):
-    def test_speech_memories_survive_restart_and_are_linked(self):
+# AudioRecorder: verify that original samples become a playable FLAC file.
+class AudioRecorderTests(unittest.TestCase):
+    def test_writes_audio_samples_to_a_wav_clip(self):
         with tempfile.TemporaryDirectory() as temp_dir:
-            database = Path(temp_dir) / "auditory.sqlite3"
+            clips = []
+            recorder = AudioRecorder(
+                source="mic_audio",
+                output_directory=temp_dir,
+                sample_rate=8000,
+                channels=1,
+                clip_seconds=1,
+            )
+            recorder._on_clip = clips.append
+            recorder._queue.put(
+                ("2026-12-18T12:00:00+00:00", b"\x00\x00" * 800, 800)
+            )
+            recorder._queue.put(None)
+            recorder._write_loop()
+
+            self.assertEqual(len(clips), 1)
+            self.assertEqual(clips[0].duration, 0.1)
+            self.assertTrue(clips[0].file_path.endswith(".flac"))
+            self.assertTrue(Path(clips[0].file_path).is_file())
+            samples, rate = sf.read(clips[0].file_path, dtype="int16")
+            self.assertEqual(rate, 8000)
+            self.assertEqual(samples.shape, (800,))
+
+
+# AuditoryMemory: transcripts and original audio clips persist independently.
+class AuditoryMemoryTests(unittest.TestCase):
+    def test_transcripts_and_audio_clips_survive_restart_separately(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            database = Path(temp_dir) / "auditory"
             knowledge = Knowledge()
             memory = AuditoryMemory(knowledge, database)
             local_now = datetime.now().astimezone()
@@ -144,45 +173,119 @@ class AuditoryMemoryTests(unittest.TestCase):
             )
             first_id = memory.observe(first)
             second_id = memory.observe(second)
+            clip = SimpleNamespace(
+                timestamp=first_time.isoformat(),
+                source="mic_audio",
+                file_path=str(database / "audio" / "sample.wav"),
+                duration=15.0,
+                sample_rate=48000,
+                channels=1,
+            )
+            clip_id = memory.observe_audio_clip(clip)
+
             self.assertEqual(
                 knowledge.memory_relationships[(first_id, second_id)],
                 "same_audio_source_sequence",
             )
             memory.shutdown()
 
-            first_file = Path(temp_dir) / "auditory.sqlite3" / f"{first_time.date().isoformat()}.sqlite3"
-            second_file = Path(temp_dir) / "auditory.sqlite3" / f"{second_time.date().isoformat()}.sqlite3"
+            first_file = database / f"{first_time.date().isoformat()}.sqlite3"
+            second_file = database / f"{second_time.date().isoformat()}.sqlite3"
             self.assertTrue(first_file.is_file())
             self.assertTrue(second_file.is_file())
             with sqlite3.connect(first_file) as connection:
                 self.assertEqual(
-                    connection.execute("SELECT hour FROM auditory_memories").fetchone()[0],
+                    connection.execute("SELECT hour FROM transcripts").fetchone()[0],
                     23,
+                )
+                self.assertEqual(
+                    connection.execute("SELECT COUNT(*) FROM audio_clips").fetchone()[0],
+                    1,
                 )
             with sqlite3.connect(second_file) as connection:
                 self.assertEqual(
-                    connection.execute("SELECT hour FROM auditory_memories").fetchone()[0],
+                    connection.execute("SELECT hour FROM transcripts").fetchone()[0],
                     0,
                 )
 
             restored_knowledge = Knowledge()
             restored = AuditoryMemory(restored_knowledge, database)
             try:
+                self.assertEqual(restored.transcripts("mic_audio"), [first_id, second_id])
+                self.assertEqual(restored.audio_clips("mic_audio"), [clip_id])
+                self.assertEqual(restored_knowledge.recall(first_id)["text"], "Hello.")
+                self.assertEqual(restored_knowledge.recall(clip_id)["kind"], "audio_clip")
                 self.assertEqual(
-                    restored.observations("mic_audio"),
-                    [first_id, second_id],
-                )
-                self.assertEqual(
-                    restored_knowledge.recall(first_id)["text"], "Hello."
-                )
-                self.assertEqual(
-                    restored_knowledge.memory_relationships[
-                        (first_id, second_id)
-                    ],
+                    restored_knowledge.memory_relationships[(first_id, second_id)],
                     "same_audio_source_sequence",
                 )
             finally:
                 restored.shutdown()
+
+
+    def test_migrates_existing_daily_transcript_table(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            database = Path(temp_dir) / "auditory"
+            database.mkdir()
+            day_file = database / "2026-12-18.sqlite3"
+            first_id, second_id = "old-first", "old-second"
+            with sqlite3.connect(day_file) as connection:
+                connection.execute(
+                    """
+                    CREATE TABLE auditory_memories (
+                        memory_id TEXT PRIMARY KEY,
+                        source TEXT NOT NULL,
+                        information TEXT NOT NULL,
+                        recorded_at TEXT NOT NULL,
+                        hour INTEGER NOT NULL
+                    )
+                    """
+                )
+                connection.execute(
+                    """
+                    CREATE TABLE auditory_memory_relationships (
+                        first_memory_id TEXT NOT NULL,
+                        second_memory_id TEXT NOT NULL,
+                        relationship TEXT NOT NULL,
+                        PRIMARY KEY (first_memory_id, second_memory_id)
+                    )
+                    """
+                )
+                connection.execute(
+                    "INSERT INTO auditory_memories VALUES (?, ?, ?, ?, ?)",
+                    (first_id, "mic_audio", '{"text":"Earlier words"}',
+                     "2026-12-18T10:00:00-08:00", 10),
+                )
+                connection.execute(
+                    "INSERT INTO auditory_memories VALUES (?, ?, ?, ?, ?)",
+                    (second_id, "mic_audio", '{"text":"Later words"}',
+                     "2026-12-18T10:01:00-08:00", 10),
+                )
+                connection.execute(
+                    "INSERT INTO auditory_memory_relationships VALUES (?, ?, ?)",
+                    (first_id, second_id, "same_audio_source_sequence"),
+                )
+
+            knowledge = Knowledge()
+            memory = AuditoryMemory(knowledge, database)
+            try:
+                self.assertEqual(
+                    memory.transcripts("mic_audio"), [first_id, second_id]
+                )
+                self.assertEqual(
+                    knowledge.recall(first_id)["text"], "Earlier words"
+                )
+                self.assertEqual(
+                    knowledge.memory_relationships[(first_id, second_id)],
+                    "same_audio_source_sequence",
+                )
+                with sqlite3.connect(day_file) as connection:
+                    self.assertEqual(
+                        connection.execute("SELECT COUNT(*) FROM transcripts").fetchone()[0],
+                        2,
+                    )
+            finally:
+                memory.shutdown()
 
 
 if __name__ == "__main__":
