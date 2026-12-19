@@ -1,6 +1,7 @@
 """ADAM's visual organ.
 
-Eyes detects faces and emits confirmed appearance/disappearance observations.
+Eyes detects faces, immediately reports newly enrolled identities, and emits
+confirmed appearance/disappearance observations.
 It does not own memory or knowledge; observations are handed to downstream
 faculties through the callback supplied to run().
 """
@@ -87,7 +88,7 @@ class Eyes:
 
     # Temporal filtering: confirm stable appearances and disappearances.
     def process_frame(self, frame) -> list[VisualObservation]:
-        """Process one BGR frame; report only confirmed appearances/departures."""
+        """Process one BGR frame; report new detections and confirmed presence changes."""
         current = {}
         for match in self.recognizer.recognize(frame):
             if not match.recognized:
