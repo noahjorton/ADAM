@@ -72,6 +72,8 @@ class RuntimeTests(unittest.TestCase):
                 self.assertIsNotNone(eyes.callback)
                 self.assertIn("knowledge", core.components["mind"].faculties)
                 self.assertIn("memory", core.components["mind"].faculties)
+                self.assertIn("learning_mode", core.components)
+                self.assertFalse(core.components["learning_mode"].active)
             finally:
                 core.shutdown()
 
