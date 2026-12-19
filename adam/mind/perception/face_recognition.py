@@ -132,9 +132,8 @@ class FaceRecognizer:
             ).fetchone()[0]
             self.connection.execute(
                 "UPDATE identities SET person_number = ?, "
-                "name = CASE WHEN identity_status = 'unidentified' "
-                "AND name = 'Unidentified person' THEN ? ELSE name END "
-                "WHERE identity_id = ?",
+                "name = CASE WHEN name = 'Unidentified person' "
+                "THEN ? ELSE name END WHERE identity_id = ?",
                 (number, f"Person #{number}", identity_id),
             )
         next_number = self.connection.execute(
