@@ -144,6 +144,32 @@ adam/emotion/__init__.py
 Purpose: Package placeholder for ADAM's emotional organ. No implementation is
 currently present.
 
+adam/desire/
+=============
+
+adam/desire/__init__.py
+-----------------------
+Purpose: Public import surface for ADAM's independent Desire module.
+Sections:
+- Exports: exposes Desire and DesireModule.
+
+adam/desire/desire.py
+---------------------
+Purpose: Represents and maintains desires independently of Heart and Emotion.
+A desire records what is wanted; it does not imply that Heart is in agreement
+or prescribe an emotional response.
+Sections:
+- Desire: immutable record of one desired object, represented without requiring
+  language, with a stable identifier.
+- DesireModule.__init__(): initializes the collection of active desires.
+- form(): records a desire and returns its record.
+- release(): removes a desire by identifier and reports whether it existed.
+- active(): returns the currently held desires as an immutable tuple.
+
+The module is deliberately a foundational representation and store. It does not
+yet generate desires, rank them, interpret them, or consult Heart, Emotion, Mind,
+or Will. Those mechanisms must be developed separately rather than assumed.
+
 adam/heart/
 ===========
 adam/heart/__init__.py
@@ -417,7 +443,9 @@ discovery.
 CURRENT RUNTIME FLOW
 ====================
 1. main.py starts ADAMCore.
-2. ADAMCore initializes Mind.
+2. ADAMCore constructs DesireModule as an independent component, separate from
+   Mind, Heart, and Emotion. The module currently provides a basic desire store.
+3. ADAMCore initializes Mind.
 3. Mind creates one Knowledge object and a VisualMemory faculty using it.
 4. ADAMCore starts Eyes and Ears on separate worker threads.
 5. Eyes asks FaceRecognizer to detect and match faces.
