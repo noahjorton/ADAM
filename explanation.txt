@@ -128,7 +128,7 @@ Sections:
 
 Audio configuration:
 Ears listens to the OBS virtual source named mic_audio at 48 kHz. Both paths
-capture mono audio. Raw recording is divided into 15-second lossless FLAC clips, with a
+capture mono audio. Raw recording is divided into 60-second lossless FLAC clips, with a
 short final clip saved when ADAM shuts down. FLAC files are stored under
 ~/.adam/memory/auditory/audio/YYYY-MM-DD/HH/. The source is selected by name,
 not by a changing device index. Moonshine's model must be staged under
@@ -425,7 +425,7 @@ CURRENT RUNTIME FLOW
    embedding, and first-detection reference image in ~/.adam/faces.sqlite3.
 7. Eyes emits first-detection and confirmed appearance/disappearance events.
 8. Ears listens to the named mic_audio OBS source through two independent paths.
-9. AudioRecorder saves the original sound in 15-second FLAC clips, including
+9. AudioRecorder saves the original sound in 60-second FLAC clips, including
    non-speech sound; the final partial clip is saved at shutdown.
 10. Moonshine independently emits partial text and completed transcript lines.
     Only completed transcripts are committed to the transcript section.
