@@ -223,5 +223,70 @@ class AuditoryMemoryTests(unittest.TestCase):
                 restored.shutdown()
 
 
+    def test_migrates_existing_daily_transcript_table(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            database = Path(temp_dir) / "auditory"
+            database.mkdir()
+            day_file = database / "2026-12-18.sqlite3"
+            first_id, second_id = "old-first", "old-second"
+            with sqlite3.connect(day_file) as connection:
+                connection.execute(
+                    """
+                    CREATE TABLE auditory_memories (
+                        memory_id TEXT PRIMARY KEY,
+                        source TEXT NOT NULL,
+                        information TEXT NOT NULL,
+                        recorded_at TEXT NOT NULL,
+                        hour INTEGER NOT NULL
+                    )
+                    """
+                )
+                connection.execute(
+                    """
+                    CREATE TABLE auditory_memory_relationships (
+                        first_memory_id TEXT NOT NULL,
+                        second_memory_id TEXT NOT NULL,
+                        relationship TEXT NOT NULL,
+                        PRIMARY KEY (first_memory_id, second_memory_id)
+                    )
+                    """
+                )
+                connection.execute(
+                    "INSERT INTO auditory_memories VALUES (?, ?, ?, ?, ?)",
+                    (first_id, "mic_audio", '{"text":"Earlier words"}',
+                     "2026-12-18T10:00:00-08:00", 10),
+                )
+                connection.execute(
+                    "INSERT INTO auditory_memories VALUES (?, ?, ?, ?, ?)",
+                    (second_id, "mic_audio", '{"text":"Later words"}',
+                     "2026-12-18T10:01:00-08:00", 10),
+                )
+                connection.execute(
+                    "INSERT INTO auditory_memory_relationships VALUES (?, ?, ?)",
+                    (first_id, second_id, "same_audio_source_sequence"),
+                )
+
+            knowledge = Knowledge()
+            memory = AuditoryMemory(knowledge, database)
+            try:
+                self.assertEqual(
+                    memory.transcripts("mic_audio"), [first_id, second_id]
+                )
+                self.assertEqual(
+                    knowledge.recall(first_id)["text"], "Earlier words"
+                )
+                self.assertEqual(
+                    knowledge.memory_relationships[(first_id, second_id)],
+                    "same_audio_source_sequence",
+                )
+                with sqlite3.connect(day_file) as connection:
+                    self.assertEqual(
+                        connection.execute("SELECT COUNT(*) FROM transcripts").fetchone()[0],
+                        2,
+                    )
+            finally:
+                memory.shutdown()
+
+
 if __name__ == "__main__":
     unittest.main()
