@@ -253,8 +253,9 @@ Purpose: Tests FaceRecognizer using a fake model backend and temporary SQLite
 database; no webcam or pretrained weights are required.
 Sections:
 - FakeFace and FakeFaceAnalysis: deterministic model outputs.
-- FaceRecognizerTests: tests enrollment, matching, unknown faces, persistence,
-  deletion, and weak/missing detections.
+- FaceRecognizerTests: tests enrollment, matching, unknown faces, automatic
+  anonymous enrollment, operator labeling, persistence, deletion, and weak or
+  missing detections.
 
 tests/test_runtime.py
 ---------------------
