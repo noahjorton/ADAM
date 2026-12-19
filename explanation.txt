@@ -185,8 +185,9 @@ Sections:
 - _store_identity() / _insert_identity(): allocate a never-reused sequential
   number and store the embedding plus one reference image in the identity row.
 - enroll(): attaches an operator-supplied label and reference image to a face.
-- recognize(): matches saved templates and optionally enrolls unmatched faces
-  as Person #N.
+- recognize(): matches saved templates, captures a missing reference image on
+  the first post-upgrade match for legacy identities, and optionally enrolls
+  unmatched faces as Person #N.
 - list_identities(): lists identity metadata and reference-image availability.
 - get_reference_image(): retrieves the stored reference image by UUID.
 - identify(): attaches an operator-supplied label without changing the number.
