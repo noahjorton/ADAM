@@ -99,6 +99,11 @@ class Eyes:
         observations = []
 
         for identity_id, entity in current.items():
+            # Record first-time identities immediately, even before stable presence.
+            if entity.new_identity:
+                observations.append(
+                    VisualObservation(now, self.source, "detected", entity)
+                )
             self._missing_streak.pop(identity_id, None)
 
             if identity_id in self._visible:
