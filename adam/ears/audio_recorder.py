@@ -11,7 +11,6 @@ from pathlib import Path
 from queue import Queue
 from threading import Thread
 from uuid import uuid4
-import wave
 
 
 # Audio clip observation: metadata for one completed, durable WAV recording.
@@ -100,12 +99,12 @@ class AudioRecorder:
                 )
                 directory.mkdir(parents=True, exist_ok=True)
                 clip_id = str(uuid4())
-                path = directory / f"{clip_id}.wav"
-                with wave.open(str(path), "wb") as recording:
-                    recording.setnchannels(self.channels)
-                    recording.setsampwidth(2)
-                    recording.setframerate(self.sample_rate)
-                    recording.writeframes(audio_bytes)
+                path = directory / f"{clip_id}.flac"
+                import numpy as np
+                import soundfile as sf
+                samples = np.frombuffer(audio_bytes, dtype=np.int16)
+                samples = samples.reshape(-1, self.channels)
+                sf.write(path, samples, self.sample_rate, format="FLAC", subtype="PCM_16")
                 if self._on_clip is not None:
                     self._on_clip(
                         AudioClipObservation(
