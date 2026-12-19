@@ -25,18 +25,15 @@ class LearningModeTests(unittest.TestCase):
         self.temp_dir.cleanup()
 
     def test_learning_mode_requires_configured_pin(self):
-        self.learning.shutdown()
-        unconfigured = LearningMode(database_path=self.database_path)
+        unconfigured = LearningMode(
+            database_path=Path(self.temp_dir.name) / "unconfigured.sqlite3"
+        )
         try:
             with self.assertRaises(PermissionError):
                 unconfigured.activate(self.pin)
             self.assertFalse(unconfigured.active)
         finally:
             unconfigured.shutdown()
-        self.learning = LearningMode(
-            knowledge=self.knowledge,
-            database_path=self.database_path,
-        )
 
     def test_pin_must_be_exactly_twelve_digits(self):
         for pin in ("123", "12345678901", "1234567890123", "12345678901a"):
