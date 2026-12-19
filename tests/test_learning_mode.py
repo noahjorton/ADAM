@@ -25,9 +25,18 @@ class LearningModeTests(unittest.TestCase):
         self.temp_dir.cleanup()
 
     def test_learning_mode_requires_configured_pin(self):
-        with self.assertRaises(PermissionError):
-            self.learning.activate("000000000000")
-        self.assertFalse(self.learning.active)
+        self.learning.shutdown()
+        unconfigured = LearningMode(database_path=self.database_path)
+        try:
+            with self.assertRaises(PermissionError):
+                unconfigured.activate(self.pin)
+            self.assertFalse(unconfigured.active)
+        finally:
+            unconfigured.shutdown()
+        self.learning = LearningMode(
+            knowledge=self.knowledge,
+            database_path=self.database_path,
+        )
 
     def test_pin_must_be_exactly_twelve_digits(self):
         for pin in ("123", "12345678901", "1234567890123", "12345678901a"):
@@ -106,6 +115,20 @@ class LearningModeTests(unittest.TestCase):
         self.assertEqual(
             self.learning.session["authorization_method"], "owner"
         )
+
+    def test_rejected_lessons_survive_restart_without_becoming_knowledge(self):
+        self.learning.activate(self.pin)
+        lesson_id = self.learning.propose({"observation": "rejected-experience"})
+        self.learning.reject(lesson_id)
+        self.learning.shutdown()
+
+        restored_knowledge = Knowledge()
+        self.learning = LearningMode(
+            knowledge=restored_knowledge,
+            database_path=self.database_path,
+        )
+        self.assertEqual(self.learning.lesson(lesson_id)["status"], "rejected")
+        self.assertIsNone(restored_knowledge.recall(f"learning:{lesson_id}"))
 
     def test_confirmed_lessons_restore_into_knowledge(self):
         self.learning.activate(self.pin)
