@@ -1,4 +1,4 @@
-"""Runtime integration tests for ADAMCore and Mind."""
+"""Runtime integration tests for ADAMCore and Heart."""
 
 # Standard test utilities and runtime components.
 import importlib
@@ -51,7 +51,7 @@ class FakeEars:
         self.closed = True
 
 
-# Runtime lifecycle: Mind initializes before organs and closes after them.
+# Runtime lifecycle: Heart initializes before organs and closes after them.
 class RuntimeTests(unittest.TestCase):
     def test_core_connects_eyes_to_durable_visual_memory(self):
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -70,8 +70,9 @@ class RuntimeTests(unittest.TestCase):
                 self.assertTrue(core.initialized)
                 self.assertEqual(eyes.camera, 7)
                 self.assertIsNotNone(eyes.callback)
-                self.assertIn("knowledge", core.components["mind"].faculties)
-                self.assertIn("memory", core.components["mind"].faculties)
+                self.assertIn("knowledge", core.components["heart"].mind.faculties)
+                self.assertIn("memory", core.components["heart"].mind.faculties)
+                self.assertIn("heart", core.components)
                 self.assertIn("learning_mode", core.components)
                 self.assertFalse(core.components["learning_mode"].active)
             finally:
@@ -94,7 +95,7 @@ class RuntimeTests(unittest.TestCase):
             core.initialize()
             try:
                 self.assertTrue(ears.ready.wait(timeout=1))
-                self.assertIn("auditory_memory", core.components["mind"].faculties)
+                self.assertIn("auditory_memory", core.components["heart"].mind.faculties)
                 observation = SpeechObservation(
                     timestamp="2026-12-18T12:00:00+00:00",
                     source="mic_audio",
@@ -105,7 +106,7 @@ class RuntimeTests(unittest.TestCase):
                 )
                 memory_id = ears.callback(observation)
                 # The callback persists the event in the same Knowledge graph.
-                memory = core.components["mind"].faculties["auditory_memory"]
+                memory = core.components["heart"].mind.faculties["auditory_memory"]
                 self.assertEqual(
                     memory.knowledge.recall(memory_id)["text"],
                     "Hello ADAM.",
@@ -154,6 +155,7 @@ class RuntimeTests(unittest.TestCase):
             try:
                 self.assertTrue(core.initialized)
                 self.assertNotIn("eyes", core.components)
+                self.assertIn("heart", core.components)
             finally:
                 core.shutdown()
 

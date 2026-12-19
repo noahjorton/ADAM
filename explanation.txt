@@ -5,9 +5,9 @@ Purpose of this document
 ------------------------
 This document describes the purpose of each Python module in the repository
 and the purpose of its meaningful sections. It is updated alongside code.
-"Organ" means a system component that senses or acts. "Faculty" means a
-capability within Mind. Eyes and Ears are independent sensory organs; neither
-is a Mind faculty.
+"Organ" means a system component that senses or acts. Heart is the
+encompassing inner center and owns Desire, Mind, Will, and Emotion as
+distinguishable faculties. Eyes and Ears are independent sensory organs.
 
 PROJECT ROOT
 ============
@@ -35,20 +35,20 @@ adam/core/
 adam/core/core.py
 -----------------
 Purpose: Coordinates ADAM's lifecycle and connects independent sensory organs
-to Mind.
+to Heart.
 Sections:
-- Imports: thread and path utilities plus Eyes, Ears, Mind, DesireModule, and LearningMode.
+- Imports: thread and path utilities plus Eyes, Ears, Heart, and LearningMode.
 - ADAMCore.__init__(): stores camera/audio device settings, organ enable flags,
   injected organ references, worker state, and separate visual/auditory memory
   paths, Learning Mode storage, and an optional trusted owner authenticator.
-- initialize(): initializes Mind first, then attaches Learning Mode to Mind's
-  Knowledge, then starts Eyes and Ears on separate
-  worker threads. Each organ receives only its corresponding memory callback.
+- initialize(): initializes Heart first, then attaches Learning Mode to the
+  Knowledge held by Heart's Mind faculty, then starts Eyes and Ears on separate
+  worker threads. Each sensory organ receives only its corresponding memory callback.
   Failure to load one organ does not prevent the rest of ADAM from starting.
 - _run_eyes() / _run_ears(): isolate organ errors inside worker threads and
   record them in organ_errors rather than crashing the runtime.
 - shutdown(): stops both organs, joins their workers, closes organ resources,
-  closes Learning Mode, then shuts down Mind so memory databases are not closed
+  closes Learning Mode, then shuts down Heart so memory databases are not closed
   during observation writes.
 
 adam/eyes/
@@ -137,28 +137,31 @@ not by a changing device index. Moonshine's model must be staged under
 is available with:
   python -m moonshine_voice.download --stt --language en --root ~/.adam/models/moonshine
 
-adam/emotion/
-=============
+adam/heart/
+===========
 
-adam/emotion/__init__.py
-------------------------
-Purpose: Package placeholder for ADAM's emotional organ. No implementation is
-currently present.
-
-adam/desire/
-=============
-
-adam/desire/__init__.py
------------------------
-Purpose: Public import surface for ADAM's independent Desire module.
+adam/heart/__init__.py
+----------------------
+Purpose: Public interface for Heart and its faculties.
 Sections:
-- Exports: exposes Desire and DesireModule.
+- Exports: exposes Heart, Desire, and DesireModule.
 
-adam/desire/desire.py
----------------------
-Purpose: Represents and maintains desires independently of Heart and Emotion.
-A desire records what is wanted; it does not imply that Heart is in agreement
-or prescribe an emotional response.
+adam/heart/heart.py
+-------------------
+Purpose: Encompassing inner center that owns Desire, Mind, Will, and Emotion.
+These remain distinguishable faculties within one Heart, not separate top-level
+organs or sequential stages.
+Sections:
+- Heart.__init__(): creates and registers all four inner faculties.
+- initialize(): initializes Mind and its Knowledge/memory faculties.
+- shutdown(): closes Mind-owned resources.
+
+Desire and Mind have working foundations. Will and Emotion now have explicit
+faculty classes, but their internal behavior has not yet been implemented.
+
+adam/heart/desire.py
+--------------------
+Purpose: Represents and maintains desires as one faculty within Heart.
 Sections:
 - Desire: immutable record of one desired object, represented without requiring
   language, with a stable identifier.
@@ -167,9 +170,27 @@ Sections:
 - release(): removes a desire by identifier and reports whether it existed.
 - active(): returns the currently held desires as an immutable tuple.
 
-The module is deliberately a foundational representation and store. It does not
-yet generate desires, rank them, interpret them, or consult Heart, Emotion, Mind,
-or Will. Those mechanisms must be developed separately rather than assumed.
+adam/heart/emotion/
+===================
+adam/heart/emotion/__init__.py
+-----------------------------
+Purpose: Public interface for the Emotion faculty within Heart.
+
+adam/heart/emotion/emotion.py
+-----------------------------
+Purpose: Defines the Emotion faculty placeholder. Its internal model is not
+implemented yet.
+
+adam/heart/will/
+================
+adam/heart/will/__init__.py
+---------------------------
+Purpose: Public interface for the Will faculty within Heart.
+
+adam/heart/will/will.py
+-----------------------
+Purpose: Defines the Will faculty placeholder. Its internal model is not
+implemented yet.
 
 adam/learning/
 ==============
@@ -229,7 +250,10 @@ adam/mind/
 
 adam/mind/mind.py
 -----------------
-Purpose: Constructs and manages Mind's cognitive faculties.
+Purpose: Implements the Mind faculty owned by Heart. Mind is no longer a
+top-level runtime component; Heart owns and initializes it. The implementation
+package remains at this path while its internal knowledge and memory modules
+retain their existing imports and storage responsibilities.
 Sections:
 - Imports: loads the Knowledge store and VisualMemory bridge.
 - Mind.__init__(): initializes the faculty registry and configures separate
@@ -468,7 +492,7 @@ Sections:
 
 tests/test_runtime.py
 ---------------------
-Purpose: Tests ADAMCore/Mind wiring without camera hardware.
+Purpose: Tests ADAMCore/Heart/Mind wiring without camera hardware.
 Sections:
 - FakeEyes: stand-in for the Eyes organ.
 - RuntimeTests: verifies visual and auditory callback wiring, startup/shutdown
@@ -483,31 +507,31 @@ discovery.
 CURRENT RUNTIME FLOW
 ====================
 1. main.py starts ADAMCore.
-2. ADAMCore constructs DesireModule as an independent component, separate from
-   Mind, Heart, and Emotion. The module currently provides a basic desire store.
-3. ADAMCore initializes Mind and attaches LearningMode to Mind's Knowledge.
-   Learning Mode remains inactive until authenticated.
-4. Mind creates one Knowledge object and a VisualMemory faculty using it.
-4. ADAMCore starts Eyes and Ears on separate worker threads.
-5. Eyes asks FaceRecognizer to detect and match faces.
-6. FaceRecognizer persists each identity's UUID, permanent sequential number,
-   embedding, and first-detection reference image in ~/.adam/faces.sqlite3.
-7. Eyes emits first-detection and confirmed appearance/disappearance events.
-8. Ears listens to the named mic_audio OBS source through two independent paths.
-9. AudioRecorder saves the original sound in 60-second FLAC clips, including
-   non-speech sound; the final partial clip is saved at shutdown.
-10. Moonshine independently emits partial text and completed transcript lines.
+2. ADAMCore constructs Heart as the owner of ADAM's inner faculties.
+3. Heart owns Desire and Mind; Will and Emotion are also faculties within Heart,
+   though their behavioral implementations have not yet been built.
+4. Heart initializes Mind, which creates one Knowledge object and its visual
+   and auditory memory faculties.
+5. ADAMCore attaches LearningMode to Heart's Mind Knowledge. Learning Mode
+   remains inactive until authenticated.
+6. ADAMCore starts Eyes and Ears on separate worker threads.
+7. Eyes asks FaceRecognizer to detect and match faces.
+8. Eyes emits first-detection and confirmed appearance/disappearance events.
+9. Ears listens to the named mic_audio OBS source through two independent paths.
+10. AudioRecorder saves the original sound in 60-second FLAC clips, including
+    non-speech sound; the final partial clip is saved at shutdown.
+11. Moonshine independently emits partial text and completed transcript lines.
     Only completed transcripts are committed to the transcript section.
-11. VisualMemory stores visual events in
+12. VisualMemory stores visual events in
     ~/.adam/memory/visual/YYYY-MM-DD.sqlite3.
-12. AuditoryMemory stores transcripts and FLAC metadata in separate tables in
+13. AuditoryMemory stores transcripts and FLAC metadata in separate tables in
     ~/.adam/memory/auditory/YYYY-MM-DD.sqlite3. The FLAC files themselves live
     under ~/.adam/memory/auditory/audio/YYYY-MM-DD/HH/.
-13. Both auditory sections and visual memory remain separate but update the
+14. Both auditory sections and visual memory remain separate but update the
     same Knowledge object. Each database row stores its local hour (0–23).
-14. On startup, both faculties restore their memories and relationships.
+15. On startup, both faculties restore their memories and relationships.
     Older auditory transcript databases are migrated without deleting originals.
-15. Learning Mode keeps a separate durable ledger. Confirmed lessons are
+16. Learning Mode keeps a separate durable ledger. Confirmed lessons are
     restored into Knowledge; pending and rejected proposals remain review records
     and are never silently promoted to confirmed knowledge.
 
