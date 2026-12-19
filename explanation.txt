@@ -35,7 +35,7 @@ adam/core/
 adam/core/core.py
 -----------------
 Purpose: Coordinates ADAM's lifecycle and connects independent sensory organs
-to Heart and independent sensory organs.
+to Heart.
 Sections:
 - Imports: thread and path utilities plus Eyes, Ears, Heart, and LearningMode.
 - ADAMCore.__init__(): stores camera/audio device settings, organ enable flags,
