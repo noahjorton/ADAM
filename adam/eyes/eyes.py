@@ -1,8 +1,8 @@
 """ADAM's visual organ: continuous input with change-based reporting.
 
-The eyes sample frames continuously, but emit observations only when a
-recognized identity enters or leaves the visual field. Per-frame detections
-are not forwarded to the rest of ADAM.
+The eyes sample frames continuously, but emit observations only after a
+recognized identity has consistently entered or left the visual field.
+Per-frame detections are not forwarded to the rest of ADAM.
 """
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -29,7 +29,7 @@ class VisualObservation:
 
 
 class Eyes:
-    """Continuously inspect frames and report meaningful identity changes.
+    """Continuously inspect frames and report confirmed identity changes.
 
     A recognizer is injected so the eyes do not depend on a particular model.
     When omitted, the Buffalo_L FaceRecognizer is initialized lazily.
@@ -40,9 +40,12 @@ class Eyes:
         recognizer=None,
         source: str = "camera_0",
         frame_interval: float = 0.25,
+        confirm_frames: int = 3,
     ):
         if frame_interval < 0:
             raise ValueError("frame_interval cannot be negative")
+        if not isinstance(confirm_frames, int) or isinstance(confirm_frames, bool) or confirm_frames < 1:
+            raise ValueError("confirm_frames must be a positive integer")
 
         self._owns_recognizer = recognizer is None
         if recognizer is None:
@@ -52,7 +55,11 @@ class Eyes:
         self.recognizer = recognizer
         self.source = source
         self.frame_interval = frame_interval
+        self.confirm_frames = confirm_frames
         self._visible: dict[str, VisualEntity] = {}
+        self._present_streak: dict[str, int] = {}
+        self._missing_streak: dict[str, int] = {}
+        self._pending_entities: dict[str, VisualEntity] = {}
         self._stop_event = Event()
 
     @staticmethod
@@ -67,7 +74,7 @@ class Eyes:
         )
 
     def process_frame(self, frame) -> list[VisualObservation]:
-        """Process one BGR frame and return only appearances/disappearances."""
+        """Process one BGR frame; report only confirmed appearances/departures."""
         current = {}
         for match in self.recognizer.recognize(frame):
             if not match.recognized:
@@ -78,18 +85,46 @@ class Eyes:
         observations = []
 
         for identity_id, entity in current.items():
-            if identity_id not in self._visible:
+            self._missing_streak.pop(identity_id, None)
+
+            if identity_id in self._visible:
+                # Keep the latest position and confidence for a later departure event.
+                self._visible[identity_id] = entity
+                continue
+
+            self._present_streak[identity_id] = (
+                self._present_streak.get(identity_id, 0) + 1
+            )
+            self._pending_entities[identity_id] = entity
+
+            if self._present_streak[identity_id] >= self.confirm_frames:
+                self._visible[identity_id] = entity
+                self._present_streak.pop(identity_id, None)
+                self._pending_entities.pop(identity_id, None)
                 observations.append(
                     VisualObservation(now, self.source, "appeared", entity)
                 )
 
-        for identity_id, entity in self._visible.items():
-            if identity_id not in current:
+        for identity_id, entity in list(self._visible.items()):
+            if identity_id in current:
+                continue
+
+            self._missing_streak[identity_id] = (
+                self._missing_streak.get(identity_id, 0) + 1
+            )
+            if self._missing_streak[identity_id] >= self.confirm_frames:
                 observations.append(
                     VisualObservation(now, self.source, "disappeared", entity)
                 )
+                self._visible.pop(identity_id, None)
+                self._missing_streak.pop(identity_id, None)
 
-        self._visible = current
+        # A face that flickers in and out before confirmation never becomes visible.
+        for identity_id in list(self._present_streak):
+            if identity_id not in current:
+                self._present_streak.pop(identity_id, None)
+                self._pending_entities.pop(identity_id, None)
+
         return observations
 
     def run(
