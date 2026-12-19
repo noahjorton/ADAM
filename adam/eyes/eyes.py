@@ -22,6 +22,7 @@ class VisualEntity:
     detection_score: float
     identity_status: str = "identified"
     new_identity: bool = False
+    person_number: int | None = None
 
 
 @dataclass(frozen=True)
@@ -84,6 +85,7 @@ class Eyes:
             detection_score=float(match.detection_score),
             identity_status=getattr(match, "identity_status", "identified"),
             new_identity=bool(getattr(match, "new_identity", False)),
+            person_number=getattr(match, "person_number", None),
         )
 
     # Temporal filtering: confirm stable appearances and disappearances.
