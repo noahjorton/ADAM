@@ -16,7 +16,7 @@ from typing import Callable
 class VisualEntity:
     entity_type: str
     identity_id: str
-    label: str
+    label: str | None
     similarity: float
     bbox: tuple[int, int, int, int]
     detection_score: float
@@ -79,7 +79,7 @@ class Eyes:
         return VisualEntity(
             entity_type="person",
             identity_id=match.identity_id,
-            label=match.name or "Unidentified person",
+            label=match.name,
             similarity=float(match.similarity),
             bbox=tuple(match.bbox),
             detection_score=float(match.detection_score),
