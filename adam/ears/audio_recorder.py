@@ -1,6 +1,6 @@
 """Continuous raw-audio capture for ADAM's auditory organ.
 
-Audio is preserved as independent WAV clips; speech recognition is a separate
+Audio is preserved as independent FLAC clips; speech recognition is a separate
 interpretation stream and never substitutes for the recorded signal.
 """
 
@@ -13,7 +13,7 @@ from threading import Thread
 from uuid import uuid4
 
 
-# Audio clip observation: metadata for one completed, durable WAV recording.
+# Audio clip observation: metadata for one completed, durable FLAC recording.
 @dataclass(frozen=True)
 class AudioClipObservation:
     timestamp: str
@@ -26,7 +26,7 @@ class AudioClipObservation:
 
 # Recorder: capture continuously and write fixed-length clips off the audio callback.
 class AudioRecorder:
-    """Record a named input source into timestamped WAV clips."""
+    """Record a named input source into timestamped FLAC clips."""
 
     def __init__(
         self,
@@ -82,7 +82,7 @@ class AudioRecorder:
         if not self._buffered_frames:
             self._buffer_timestamp = None
 
-    # Writer: persist queued samples as WAV files and publish their metadata.
+    # Writer: persist queued samples as FLAC files and publish their metadata.
     def _write_loop(self):
         while True:
             item = self._queue.get()
