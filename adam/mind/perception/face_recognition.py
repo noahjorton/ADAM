@@ -1,9 +1,8 @@
-"""Persistent facial recognition using local face embeddings.
+"""Persistent facial recognition, numbered identities, and reference images.
 
-Source face images are not retained. When enabled, unmatched sufficiently
-clear faces receive anonymous persistent identities. A label is not proof of
-a real-world identity. Buffalo_L pretrained weights have separate licensing
-terms; review them before commercial use.
+Face embeddings and one first-detection reference image are stored per identity.
+A label is not proof of a real-world identity. Buffalo_L pretrained weights
+have separate licensing terms; review them before commercial use.
 """
 from dataclasses import dataclass
 from pathlib import Path
@@ -329,7 +328,7 @@ class FaceRecognizer:
                 )
                 continue
 
-            identity_id, name, _, status = best
+            identity_id, name, _, status, person_number = best
             now = datetime.now(timezone.utc).isoformat()
             self.connection.execute(
                 "UPDATE identities SET last_seen_at = ? WHERE identity_id = ?",
