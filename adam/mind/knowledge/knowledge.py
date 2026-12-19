@@ -1,4 +1,7 @@
+# Knowledge is the in-memory model of experiences, beliefs, and their dependencies.
+
 class Knowledge:
+    # Store initialization: active and reversibly forgotten knowledge.
     def __init__(self):
         self.memories = {}
         self.beliefs = {}
@@ -9,9 +12,11 @@ class Knowledge:
         self.memory_relationships = {}
         self.forgotten_memory_relationships = {}
 
+    # Episodic memory: store and connect experiences.
     def remember(self, memory_id, information):
         self.memories[memory_id] = information
 
+    # Belief formation: propositions may be grounded in remembered experiences.
     def believe(self, belief_id, information, source_memories=None):
         source_memories = source_memories or []
 
@@ -24,6 +29,7 @@ class Knowledge:
             "source_memories": source_memories,
             "derived_from": []
         }
+    # Relationship graph: belief links and memory links are separate.
     def relate(self, first_id, second_id, relationship):
         if first_id not in self.beliefs:
             raise ValueError(f"Unknown belief: {first_id}")
@@ -42,6 +48,7 @@ class Knowledge:
 
         self.memory_relationships[(first_id, second_id)] = relationship
 
+    # Retrieval and revision: inspect or update active knowledge.
     def recall(self, memory_id):
         return self.memories.get(memory_id)
 
@@ -75,6 +82,7 @@ class Knowledge:
             "derived_from": source_beliefs
         }
 
+    # Reversible forgetting: move dependent knowledge into recoverable storage.
     def forget(self, belief_id):
         if belief_id not in self.beliefs:
             raise ValueError(f"Unknown belief: {belief_id}")
@@ -146,6 +154,7 @@ class Knowledge:
                     self.beliefs.pop(current_id)
                 )
 
+    # Recovery: restore only when foundational knowledge is available.
     def recover(self, belief_id):
         if belief_id not in self.forgotten:
             raise ValueError(f"Unknown forgotten belief: {belief_id}")
@@ -245,6 +254,7 @@ class Knowledge:
                     self.forgotten_memory_relationships.pop(key)
                 )
 
+    # Permanent erasure: delete the dependency closure and its relationships.
     def forget_permanently(self, belief_id):
         all_beliefs = {**self.beliefs, **self.forgotten}
 
