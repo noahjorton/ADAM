@@ -93,6 +93,20 @@ class EarsTests(unittest.TestCase):
         self.ears._on_text("Hello")
         self.assertEqual(self.ears.current_text, "Hello")
 
+    def test_finds_pre_staged_streaming_model_without_downloading(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            model_dir = Path(temp_dir) / "download.moonshine.ai" / "model" / "medium-streaming-en" / "version"
+            model_dir.mkdir(parents=True)
+            (model_dir / "streaming_config.json").write_text("{}")
+            ears = Ears(model_root=temp_dir)
+            self.assertEqual(ears._find_model_path(), model_dir)
+
+    def test_requires_model_to_be_staged_before_runtime(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            ears = Ears(model_root=temp_dir)
+            with self.assertRaises(FileNotFoundError):
+                ears._find_model_path()
+
     def test_rejects_non_mono_input(self):
         with self.assertRaises(ValueError):
             Ears(channels=2)
