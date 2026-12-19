@@ -38,8 +38,9 @@ class FakeEars:
         self.stopped = False
         self.closed = False
 
-    def run(self, on_observation):
+    def run(self, on_observation, on_audio_clip=None):
         self.callback = on_observation
+        self.audio_callback = on_audio_clip
         self.ready.set()
 
     def stop(self):
