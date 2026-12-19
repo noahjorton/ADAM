@@ -1,4 +1,4 @@
-"""Runtime integration tests for ADAMCore and Mind."""
+"""Runtime integration tests for ADAMCore and Heart."""
 
 # Standard test utilities and runtime components.
 import importlib
@@ -70,8 +70,9 @@ class RuntimeTests(unittest.TestCase):
                 self.assertTrue(core.initialized)
                 self.assertEqual(eyes.camera, 7)
                 self.assertIsNotNone(eyes.callback)
-                self.assertIn("knowledge", core.components["mind"].faculties)
+                self.assertIn("knowledge", core.components["heart"].mind.faculties)
                 self.assertIn("memory", core.components["mind"].faculties)
+                self.assertIn("heart", core.components)
                 self.assertIn("learning_mode", core.components)
                 self.assertFalse(core.components["learning_mode"].active)
             finally:
@@ -154,6 +155,7 @@ class RuntimeTests(unittest.TestCase):
             try:
                 self.assertTrue(core.initialized)
                 self.assertNotIn("eyes", core.components)
+                self.assertIn("heart", core.components)
             finally:
                 core.shutdown()
 
