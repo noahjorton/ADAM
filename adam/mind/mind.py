@@ -5,12 +5,17 @@ from pathlib import Path
 
 from adam.mind.knowledge.knowledge import Knowledge
 from adam.mind.memory.visual_memory import VisualMemory
+from adam.mind.memory.auditory_memory import AuditoryMemory
 
 
 class Mind:
     """Coordinate faculties and provide their shared knowledge context."""
 
-    def __init__(self, visual_memory_path: str | Path = "~/.adam/visual_memory.sqlite3"):
+    def __init__(
+        self,
+        visual_memory_path: str | Path = "~/.adam/visual_memory.sqlite3",
+        auditory_memory_path: str | Path = "~/.adam/auditory_memory.sqlite3",
+    ):
         # Lifecycle state and named faculty registry.
         self.initialized = False
         self.faculties = {}
@@ -18,6 +23,7 @@ class Mind:
         # Core knowledge is shared with memory faculties, not duplicated.
         self.knowledge = None
         self.visual_memory_path = visual_memory_path
+        self.auditory_memory_path = auditory_memory_path
 
     # Faculty registration: prevent accidental replacement of an organ/faculty.
     def register_faculty(self, name, faculty):
@@ -37,6 +43,13 @@ class Mind:
         )
         self.register_faculty("knowledge", self.knowledge)
         self.register_faculty("memory", visual_memory)
+
+        # Auditory episodes share the same Knowledge graph as visual episodes.
+        auditory_memory = AuditoryMemory(
+            knowledge=self.knowledge,
+            database_path=self.auditory_memory_path,
+        )
+        self.register_faculty("auditory_memory", auditory_memory)
 
         self.initialized = True
         print("Mind initialized.")
