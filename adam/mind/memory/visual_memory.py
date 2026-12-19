@@ -124,6 +124,7 @@ class VisualMemory:
             "entity": {
                 "entity_type": entity.entity_type,
                 "identity_id": identity_id,
+                "person_number": getattr(entity, "person_number", None),
                 "label": entity.label,
                 "identity_status": getattr(
                     entity, "identity_status", "identified"
