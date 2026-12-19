@@ -28,4 +28,3 @@ class DesireModule:
 
     def active(self):
         return tuple(self._active.values())
-}
