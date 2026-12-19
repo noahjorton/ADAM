@@ -10,7 +10,7 @@ from adam.mind.memory.visual_memory import VisualMemory
 class FakeMatch:
     def __init__(
         self, identity_id, name="Person", similarity=0.9,
-        identity_status="identified", new_identity=False,
+        identity_status="identified", new_identity=False, person_number=None,
     ):
         self.identity_id = identity_id
         self.name = name
@@ -19,6 +19,7 @@ class FakeMatch:
         self.detection_score = 0.99
         self.identity_status = identity_status
         self.new_identity = new_identity
+        self.person_number = person_number
 
     @property
     def recognized(self):
@@ -90,12 +91,14 @@ class EyesTests(unittest.TestCase):
             FakeMatch(
                 "anonymous-1", "Unidentified person",
                 identity_status="unidentified", new_identity=True,
+                person_number=1,
             )
         ]
         first_events = self.eyes.process_frame("first")
         self.assertEqual(len(first_events), 1)
         self.assertEqual(first_events[0].change, "detected")
         self.assertTrue(first_events[0].entity.new_identity)
+        self.assertEqual(first_events[0].entity.person_number, 1)
 
         self.recognizer.matches[0].new_identity = False
         self.assertEqual(self.eyes.process_frame("second"), [])
@@ -148,6 +151,7 @@ class VisualMemoryTests(unittest.TestCase):
             detection_score=0.99,
             identity_status="unidentified",
             new_identity=True,
+            person_number=1,
         )
         return VisualObservation(
             timestamp="2026-12-18T12:00:00+00:00",
@@ -173,6 +177,9 @@ class VisualMemoryTests(unittest.TestCase):
         self.assertEqual(
             memory.knowledge.recall(first_id)["entity"]["identity_status"],
             "unidentified",
+        )
+        self.assertEqual(
+            memory.knowledge.recall(first_id)["entity"]["person_number"], 1
         )
         memory.shutdown()
 
