@@ -1,0 +1,296 @@
+ADAM MODULE EXPLANATION
+=======================
+
+Purpose of this document
+------------------------
+This document describes the purpose of each Python module in the repository
+and the purpose of its meaningful sections. It is updated alongside code.
+"Organ" means a system component that senses or acts. "Faculty" means a
+capability within Mind. Eyes is an independent organ; it is not a Mind faculty.
+
+PROJECT ROOT
+============
+
+main.py
+-------
+Purpose: Executable entry point for ADAM.
+Sections:
+- Imports: loads the runtime coordinator.
+- main(): constructs ADAMCore, initializes the system, keeps the process alive,
+  and guarantees shutdown when interrupted.
+- Script entry point: runs main() only when this file is executed directly.
+
+adam/
+=====
+
+adam/__init__.py
+----------------
+Purpose: Marks the top-level ADAM package. It currently contains no additional
+runtime behavior.
+
+adam/core/
+==========
+
+adam/core/core.py
+-----------------
+Purpose: Coordinates ADAM's lifecycle and connects independent organs to Mind.
+Sections:
+- Imports: thread and path utilities plus Eyes and Mind.
+- ADAMCore.__init__(): stores runtime settings, component references, worker
+  state, and the persistent visual-memory path.
+- initialize(): initializes Mind first, creates Eyes, and starts its worker
+  thread with VisualMemory.observe as the callback. Failure to load Eyes does
+  not prevent the rest of Mind from starting.
+- _run_eyes(): isolates camera/model errors inside the organ worker and records
+  them in organ_errors rather than crashing the main runtime.
+- shutdown(): stops Eyes, joins its worker, closes the recognizer, then shuts
+  down Mind so the memory database is not closed while observations are being
+  written.
+
+adam/eyes/
+===========
+
+adam/eyes/__init__.py
+---------------------
+Purpose: Public import surface for the Eyes organ.
+Sections:
+- Exports: exposes Eyes, VisualEntity, and VisualObservation.
+
+adam/eyes/eyes.py
+-----------------
+Purpose: Visual sensory organ. It receives frames and reports stable face
+appearance/disappearance observations. It does not own identity storage or
+Knowledge.
+Sections:
+- Imports: dataclasses, timestamps, threading stop signal, and callback typing.
+- VisualEntity: normalized description of a detected face and its matched
+  anonymous/identified identity.
+- VisualObservation: timestamped event emitted by Eyes.
+- Eyes.__init__(): configures the recognizer, source label, frame rate,
+  confirmation threshold, and visible/pending identity state.
+- _entity(): converts a FaceMatch into ADAM's visual data structure.
+- process_frame(): compares the current frame with recent frames, confirms
+  appearances and departures, and suppresses short detection flicker.
+- run(): captures frames and sends confirmed observations to the callback.
+- stop(): requests the camera loop to stop.
+- shutdown(): stops the loop and closes a recognizer owned by Eyes.
+
+adam/emotion/
+=============
+
+adam/emotion/__init__.py
+------------------------
+Purpose: Package placeholder for ADAM's emotional organ. No implementation is
+currently present.
+
+adam/heart/
+===========
+adam/heart/__init__.py
+----------------------
+Purpose: Package placeholder for ADAM's heart organ. No implementation is
+currently present.
+
+adam/messenger/
+===============
+adam/messenger/__init__.py
+--------------------------
+Purpose: Package placeholder for the Messenger watchdog. No implementation is
+currently present in this file.
+
+adam/mind/
+==========
+
+adam/mind/mind.py
+-----------------
+Purpose: Constructs and manages Mind's cognitive faculties.
+Sections:
+- Imports: loads the Knowledge store and VisualMemory bridge.
+- Mind.__init__(): initializes the faculty registry and configures the
+  persistent visual-memory location.
+- register_faculty(): adds a named faculty and prevents accidental overwrite.
+- initialize(): creates one shared Knowledge object, attaches VisualMemory to
+  it, and registers both under "knowledge" and "memory".
+- shutdown(): closes faculty-owned resources and clears the registry.
+
+adam/mind/knowledge/
+====================
+
+adam/mind/knowledge/knowledge.py
+--------------------------------
+Purpose: In-memory representation of episodic memories, beliefs, and their
+relationships. It is the cognitive data model used by Mind.
+Sections:
+- Knowledge.__init__(): initializes active and forgotten memory/belief stores
+  and their relationship stores.
+- remember(): records an experience/memory.
+- believe(): creates a belief supported by one or more memories.
+- relate(): relates two beliefs.
+- relate_memories(): relates two memories.
+- recall(): retrieves a memory.
+- consider(): retrieves a belief.
+- revise(): replaces a belief's information and its memory foundations.
+- derive(): creates a belief based on existing beliefs.
+- forget(): reversibly forgets a belief and its dependent knowledge.
+- recover(): restores eligible forgotten knowledge when its foundations exist.
+- forget_permanently(): permanently erases a belief and dependent knowledge.
+
+Important persistence distinction:
+Knowledge remains the in-memory cognitive representation. VisualMemory now
+persists visual episodes and their links in SQLite, then restores those
+episodes into Knowledge at startup. The general belief system is not yet
+persisted by this visual-memory database.
+
+adam/mind/memory/
+=================
+adam/mind/memory/__init__.py
+----------------------------
+Purpose: Public package marker for Mind's memory faculties.
+
+adam/mind/memory/visual_memory.py
+---------------------------------
+Purpose: Durable bridge from Eyes observations into the existing Knowledge
+memory store.
+Sections:
+- Imports: SQLite, JSON serialization, path handling, locking, UUIDs, Knowledge.
+- VisualMemory.__init__(): opens the local database, creates observation and
+  relationship tables, and restores prior visual episodes.
+- _restore(): rebuilds Knowledge memories and same-identity links from SQLite.
+- observe(): converts a VisualObservation into a memory, persists it and its
+  relationship transactionally, and updates the shared Knowledge object.
+- encounters(): lists memory IDs associated with one face identity.
+- shutdown(): closes the database safely.
+
+adam/mind/perception/
+=====================
+adam/mind/perception/__init__.py
+--------------------------------
+Purpose: Package marker for perception-related faculties.
+
+adam/mind/perception/face_recognition.py
+----------------------------------------
+Purpose: Buffalo_L/InsightFace adapter. It detects faces, extracts embeddings,
+matches them against locally stored templates, and can assign anonymous IDs.
+Sections:
+- FaceMatch: one detection's match result, including status and similarity.
+- FaceRecognizer.__init__(): validates settings, checks that model files are
+  provisioned locally, opens the SQLite identity database, and prepares schema.
+- _embedding(): normalizes a model embedding for cosine comparison.
+- _stored_identities(): loads saved templates.
+- _store_identity(): saves a new identity record.
+- enroll(): attaches an operator-supplied label to a face template.
+- recognize(): compares detected faces with saved templates and optionally
+  enrolls unmatched faces anonymously.
+- list_identities(): lists saved identity metadata.
+- identify(): attaches an operator-supplied label to an existing anonymous ID.
+- forget(): deletes a face identity and its embedding.
+- close(): closes the identity database.
+
+Identity warning:
+Similarity is not a probability. An anonymous ID means a face embedding was
+stored and later matched; it does not prove a person's real-world identity.
+A human-supplied label is not independently verified.
+
+adam/mind/perception/face_recognition_demo.py
+--------------------------------------------
+Purpose: Interactive still-image/webcam demonstration for enrolling and
+recognizing faces. It is a demo, not ADAM's runtime coordinator.
+
+adam/mind/perception/mirror.py
+-----------------------------
+Purpose: Existing perception/mirror module. Inspect its implementation before
+depending on it; it is separate from the Eyes organ.
+
+adam/mind/perception/perception.py
+---------------------------------
+Purpose: Earlier CLIP-based visual experiment. The current file loads a model
+and opens a camera at module import time, then classifies light/dark frames.
+It is a standalone experiment, not integrated into Mind or ADAMCore. Importing
+it currently has side effects; do not import it from runtime modules.
+
+adam/mind/communication/
+========================
+adam/mind/communication/__init__.py
+-----------------------------------
+Purpose: Package placeholder for future Mind communication mechanisms. No
+general asynchronous shared-memory/event bus is implemented yet.
+
+adam/mind/reasoning/
+====================
+adam/mind/reasoning/__init__.py
+-------------------------------
+Purpose: Package placeholder for reasoning faculties. No implementation is
+currently present.
+
+adam/mind/understanding/
+========================
+adam/mind/understanding/__init__.py
+-----------------------------------
+Purpose: Package placeholder for understanding faculties. No implementation
+is currently present.
+
+adam/will/
+==========
+adam/will/__init__.py
+---------------------
+Purpose: Package placeholder for ADAM's will/volition organ. No implementation
+is currently present.
+
+TESTS
+=====
+tests/test_eyes.py
+------------------
+Purpose: Tests Eyes confirmation behavior and durable visual-memory storage.
+Sections:
+- Test doubles: fake matches and recognizer remove the need for a camera/model.
+- EyesTests: verifies appearance/disappearance confirmation, missed frames,
+  flicker suppression, anonymous identity propagation, and input validation.
+- VisualMemoryTests: verifies observation storage, same-identity links, and
+  survival across a VisualMemory restart.
+
+tests/test_face_recognition.py
+------------------------------
+Purpose: Tests FaceRecognizer using a fake model backend and temporary SQLite
+database; no webcam or pretrained weights are required.
+Sections:
+- FakeFace and FakeFaceAnalysis: deterministic model outputs.
+- FaceRecognizerTests: tests enrollment, matching, unknown faces, persistence,
+  deletion, and weak/missing detections.
+
+tests/test_runtime.py
+---------------------
+Purpose: Tests ADAMCore/Mind wiring without camera hardware.
+Sections:
+- FakeEyes: stand-in for the Eyes organ.
+- RuntimeTests: verifies callback wiring, startup/shutdown order, and the
+  ability to run Mind without Eyes.
+
+.github/workflows/tests.yml
+---------------------------
+Purpose: Runs the unit test suite automatically on pushes and pull requests
+targeting main. It installs the lightweight test dependency and runs unittest
+discovery.
+
+CURRENT RUNTIME FLOW
+====================
+1. main.py starts ADAMCore.
+2. ADAMCore initializes Mind.
+3. Mind creates one Knowledge object and a VisualMemory faculty using it.
+4. ADAMCore starts Eyes on a separate worker thread.
+5. Eyes asks FaceRecognizer to detect and match faces.
+6. FaceRecognizer persists anonymous identity embeddings in
+   ~/.adam/faces.sqlite3.
+7. Eyes emits confirmed appearance/disappearance observations.
+8. VisualMemory stores those observations in
+   ~/.adam/visual_memory.sqlite3 and adds them to Knowledge.
+9. On restart, VisualMemory reloads visual episodes and their relationships
+   into Knowledge.
+
+WHAT IS NOT IMPLEMENTED YET
+===========================
+- General asynchronous organ-to-organ message transport/shared-memory bus.
+- Durable persistence for all Knowledge beliefs and non-visual memories.
+- Visual object recognition beyond faces.
+- Robust identity clustering/merging and human-confirmed identity workflows.
+- Automated camera selection and hot-plug recovery.
+- Emotional weighting, memory decay, and subconscious prioritization.
+- Reasoning over visual memories to form evidence-based beliefs.
