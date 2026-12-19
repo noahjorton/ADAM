@@ -10,6 +10,7 @@ from threading import Event
 from typing import Callable
 
 
+# Observation data contracts: normalized entities and timestamped changes.
 @dataclass(frozen=True)
 class VisualEntity:
     entity_type: str
@@ -30,6 +31,7 @@ class VisualObservation:
     entity: VisualEntity
 
 
+# Sensory organ: frame processing is separate from Mind's memory faculties.
 class Eyes:
     """Continuously inspect frames and report confirmed identity changes.
 
@@ -69,6 +71,7 @@ class Eyes:
         self._pending_entities: dict[str, VisualEntity] = {}
         self._stop_event = Event()
 
+    # Conversion: translate model output into ADAM's visual vocabulary.
     @staticmethod
     def _entity(match) -> VisualEntity:
         return VisualEntity(
@@ -82,6 +85,7 @@ class Eyes:
             new_identity=bool(getattr(match, "new_identity", False)),
         )
 
+    # Temporal filtering: confirm stable appearances and disappearances.
     def process_frame(self, frame) -> list[VisualObservation]:
         """Process one BGR frame; report only confirmed appearances/departures."""
         current = {}
@@ -143,6 +147,7 @@ class Eyes:
 
         return observations
 
+    # Acquisition loop: capture frames and publish observations by callback.
     def run(self, on_observation: Callable[[VisualObservation], None], camera=0):
         """Read camera frames until stop() is called; callback on confirmed changes."""
         import time
@@ -176,6 +181,7 @@ class Eyes:
             if owns_capture:
                 capture.release()
 
+    # Lifecycle controls: request stop and release owned model resources.
     def stop(self):
         """Request that a running camera loop stop."""
         self._stop_event.set()
