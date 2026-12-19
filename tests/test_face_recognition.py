@@ -1,3 +1,4 @@
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -106,6 +107,52 @@ class FaceRecognizerTests(unittest.TestCase):
         repeated = self.recognizer.recognize("different_person")[0]
         self.assertEqual(repeated.identity_id, first.identity_id)
         self.assertFalse(repeated.new_identity)
+
+    def test_legacy_identity_migrates_without_changing_its_uuid(self):
+        legacy_database = Path(self.temp_dir.name) / "legacy.sqlite3"
+        legacy_id = "existing-face-uuid"
+        connection = sqlite3.connect(legacy_database)
+        connection.execute(
+            """
+            CREATE TABLE identities (
+                identity_id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                embedding BLOB NOT NULL,
+                created_at TEXT NOT NULL,
+                last_seen_at TEXT,
+                identity_status TEXT NOT NULL DEFAULT 'identified'
+            )
+            """
+        )
+        connection.execute(
+            """
+            INSERT INTO identities
+                (identity_id, name, embedding, created_at, identity_status)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                legacy_id,
+                "Unidentified person",
+                np.asarray([1.0, 0.0, 0.0], dtype=np.float32).tobytes(),
+                "2026-12-18T00:00:00+00:00",
+                "unidentified",
+            ),
+        )
+        connection.commit()
+        connection.close()
+
+        migrated = FaceRecognizer(
+            database_path=legacy_database,
+            threshold=0.8,
+            app=self.app,
+        )
+        try:
+            match = migrated.recognize("same_person")[0]
+            self.assertEqual(match.identity_id, legacy_id)
+            self.assertEqual(match.name, "Person #1")
+            self.assertEqual(match.person_number, 1)
+        finally:
+            migrated.close()
 
     def test_person_numbers_are_sequential_and_never_reused(self):
         self.recognizer.auto_enroll_unknown = True
