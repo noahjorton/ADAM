@@ -40,7 +40,7 @@ class Ears:
         model_root: str | Path = "~/.adam/models/moonshine",
         recording_directory: str | Path = "~/.adam/memory/auditory/audio",
         record_audio: bool = True,
-        clip_seconds: int = 15,
+        clip_seconds: int = 60,
         recorder_factory=None,
     ):
         # Input configuration and injectable backends for hardware-free tests.

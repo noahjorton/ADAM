@@ -66,6 +66,12 @@ class EarsTests(unittest.TestCase):
         self.backend = FakeTranscriber()
         self.ears = Ears(transcriber_factory=lambda: self.backend, record_audio=False)
 
+    def test_default_recording_chunk_is_one_minute(self):
+        ears = Ears(transcriber_factory=lambda: FakeTranscriber())
+        self.assertEqual(ears._recorder.clip_seconds, 60)
+        recorder = AudioRecorder(source="mic_audio", output_directory="recordings")
+        self.assertEqual(recorder.clip_seconds, 60)
+
     def test_uses_named_mic_audio_source_and_mono_capture(self):
         self.ears._create_transcriber()
         self.assertEqual(self.backend.handlers["device"], "mic_audio")
