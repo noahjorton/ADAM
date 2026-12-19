@@ -1,6 +1,7 @@
 """Runtime integration tests for ADAMCore and Mind."""
 
 # Standard test utilities and runtime components.
+import importlib
 import tempfile
 import unittest
 from pathlib import Path
@@ -50,6 +51,15 @@ class RuntimeTests(unittest.TestCase):
             self.assertTrue(eyes.stopped)
             self.assertTrue(eyes.closed)
             self.assertFalse(core.initialized)
+
+    def test_perception_experiments_are_safe_to_import(self):
+        for module_name in (
+            "adam.mind.perception.perception",
+            "adam.mind.perception.mirror",
+            "adam.mind.perception.face_recognition_demo",
+        ):
+            with self.subTest(module=module_name):
+                self.assertIsNotNone(importlib.import_module(module_name))
 
     def test_core_can_run_without_eyes(self):
         with tempfile.TemporaryDirectory() as temp_dir:
