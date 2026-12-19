@@ -92,15 +92,15 @@ Sections:
 adam/ears/audio_recorder.py
 ---------------------------
 Purpose: Independent raw-audio recorder used by Ears. It preserves the
-original input signal as playable WAV clips rather than deriving recordings
+original input signal as playable FLAC clips rather than deriving recordings
 from recognized text.
 Sections:
-- AudioClipObservation: immutable metadata for a completed WAV clip.
+- AudioClipObservation: immutable metadata for a completed FLAC clip.
 - AudioRecorder.__init__(): validates the named source and configures the
   sample rate, channel count, clip duration, and recording directory.
 - _capture_callback(): copies incoming samples and queues complete clip-sized
   chunks without performing disk writes in the device callback.
-- _write_loop(): writes queued samples as WAV files under date/hour folders and
+- _write_loop(): writes queued samples as FLAC files under date/hour folders and
   publishes the saved file metadata.
 - start(): opens the named sounddevice input stream and starts the writer.
 - stop(): stops capture, saves the final partial clip, drains the writer, and
@@ -121,15 +121,15 @@ Sections:
   language, sample rate, and mono input.
 - _on_text(): keeps partial transcription transient.
 - _on_line(): publishes a completed transcript observation.
-- _on_audio_clip(): forwards metadata only after the WAV file has been saved.
+- _on_audio_clip(): forwards metadata only after the FLAC file has been saved.
 - _on_error(): retains backend errors.
 - run(): starts raw recording and speech recognition independently.
 - stop() / shutdown(): stop both paths and release their resources.
 
 Audio configuration:
 Ears listens to the OBS virtual source named mic_audio at 48 kHz. Both paths
-capture mono audio. Raw recording is divided into 15-second WAV clips, with a
-short final clip saved when ADAM shuts down. WAV files are stored under
+capture mono audio. Raw recording is divided into 15-second lossless FLAC clips, with a
+short final clip saved when ADAM shuts down. FLAC files are stored under
 ~/.adam/memory/auditory/audio/YYYY-MM-DD/HH/. The source is selected by name,
 not by a changing device index. Moonshine's model must be staged under
 ~/.adam/models/moonshine before runtime. Provision it once while network access
@@ -257,7 +257,7 @@ Sections:
   transcript chronology across daily files.
 - observe(): persists a completed transcript and links it to the previous
   transcript from that source.
-- observe_audio_clip(): persists metadata for a WAV file that has already been
+- observe_audio_clip(): persists metadata for a FLAC file that has already been
   written by AudioRecorder.
 - transcripts() / audio_clips(): retrieve each memory section independently.
 - observations(): compatibility accessor for transcript IDs.
@@ -265,8 +265,8 @@ Sections:
 
 Auditory storage layout:
 ~/.adam/memory/auditory/YYYY-MM-DD.sqlite3 stores transcript rows and audio-clip
-metadata in separate SQLite tables. Original WAV data is stored outside SQLite:
-~/.adam/memory/auditory/audio/YYYY-MM-DD/HH/<clip-uuid>.wav
+metadata in separate SQLite tables. Original lossless FLAC data is stored outside SQLite:
+~/.adam/memory/auditory/audio/YYYY-MM-DD/HH/<clip-uuid>.flac
 
 adam/mind/perception/
 =====================
@@ -425,14 +425,14 @@ CURRENT RUNTIME FLOW
    embedding, and first-detection reference image in ~/.adam/faces.sqlite3.
 7. Eyes emits first-detection and confirmed appearance/disappearance events.
 8. Ears listens to the named mic_audio OBS source through two independent paths.
-9. AudioRecorder saves the original sound in 15-second WAV clips, including
+9. AudioRecorder saves the original sound in 15-second FLAC clips, including
    non-speech sound; the final partial clip is saved at shutdown.
 10. Moonshine independently emits partial text and completed transcript lines.
     Only completed transcripts are committed to the transcript section.
 11. VisualMemory stores visual events in
     ~/.adam/memory/visual/YYYY-MM-DD.sqlite3.
-12. AuditoryMemory stores transcripts and WAV metadata in separate tables in
-    ~/.adam/memory/auditory/YYYY-MM-DD.sqlite3. The WAV files themselves live
+12. AuditoryMemory stores transcripts and FLAC metadata in separate tables in
+    ~/.adam/memory/auditory/YYYY-MM-DD.sqlite3. The FLAC files themselves live
     under ~/.adam/memory/auditory/audio/YYYY-MM-DD/HH/.
 13. Both auditory sections and visual memory remain separate but update the
     same Knowledge object. Each database row stores its local hour (0–23).
@@ -445,7 +445,7 @@ WHAT IS NOT IMPLEMENTED YET
 - Durable persistence for all Knowledge beliefs and non-visual memories.
 - General environmental sound classification and non-speech acoustic perception;
   raw audio is now preserved, but ADAM does not yet classify every sound.
-- Automatic transcript-to-WAV alignment; transcript and clip memories are
+- Automatic transcript-to-FLAC alignment; transcript and clip memories are
   separate and timestamped, but a transcript is not yet linked to an exact clip.
 - Speaker diarization and voice-to-face association; a transcript does not
   establish who spoke it.
