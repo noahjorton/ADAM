@@ -126,12 +126,12 @@ class AudioRecorder:
     def start(self, on_clip):
         if self._stream is not None:
             raise RuntimeError("Audio recorder is already running")
-        import sounddevice as sd
+        factory = self._stream_factory
+        if factory is None:
+            import sounddevice as sd
+            factory = sd.InputStream
 
         self._on_clip = on_clip
-        self._writer = Thread(target=self._write_loop, name="adam-audio-writer", daemon=True)
-        self._writer.start()
-        factory = self._stream_factory or sd.InputStream
         self._stream = factory(
             device=self.source,
             samplerate=self.sample_rate,
@@ -139,7 +139,18 @@ class AudioRecorder:
             dtype="int16",
             callback=self._capture_callback,
         )
-        self._stream.start()
+        self._writer = Thread(target=self._write_loop, name="adam-audio-writer", daemon=True)
+        self._writer.start()
+        try:
+            self._stream.start()
+        except Exception:
+            self._stream.close()
+            self._stream = None
+            self._queue.put(None)
+            self._writer.join(timeout=10)
+            self._writer = None
+            self._on_clip = None
+            raise
 
     # Shutdown: stop capture, flush the final partial clip, then drain the writer.
     def stop(self):
