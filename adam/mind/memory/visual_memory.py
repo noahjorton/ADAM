@@ -1,51 +1,57 @@
-"""Durable bridge from Eyes observations into ADAM's Knowledge memory.
+"""Durable visual episodes partitioned into daily, hourly-organized files.
 
-VisualMemory persists episodic observations and their relationships in SQLite,
-then restores them into the existing Knowledge object at startup. It does not
-create beliefs or claim that a face embedding proves a real-world identity.
+VisualMemory persists Eyes observations and their relationships, then restores
+them into the shared Knowledge object. It does not infer real-world identity.
 """
 
-# Standard-library imports: persistence, serialization, synchronization, IDs.
+# Persistence, serialization, synchronization, and date-partitioned storage.
 import json
 import sqlite3
 from pathlib import Path
 from threading import RLock
 from uuid import uuid4
 
-# ADAM's existing knowledge representation remains the in-memory interface.
 from adam.mind.knowledge.knowledge import Knowledge
+from adam.mind.memory.daily_database import DailyDatabaseManager
 
 
 class VisualMemory:
-    """Persist visual encounters while exposing them through Knowledge."""
+    """Persist visual encounters in one database per local calendar day."""
 
     def __init__(
         self,
         knowledge: Knowledge | None = None,
-        database_path: str | Path = "~/.adam/visual_memory.sqlite3",
+        database_path: str | Path = "~/.adam/memory/visual",
+        legacy_database_path: str | Path | None = None,
     ):
-        # Shared cognitive store and durable backing database.
+        # Shared cognitive store and independent visual daily-file directory.
         self.knowledge = knowledge if knowledge is not None else Knowledge()
         self.database_path = Path(database_path).expanduser()
-        self.database_path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = RLock()
-        self.connection = sqlite3.connect(
-            self.database_path,
-            check_same_thread=False,
+        self._databases = DailyDatabaseManager(
+            self.database_path, self._initialize_database
         )
+        self._last_memory_by_identity: dict[str, str] = {}
+        self._memory_ids_by_identity: dict[str, list[str]] = {}
+        if legacy_database_path is not None:
+            self._migrate_legacy_database(legacy_database_path)
+        self._restore()
 
-        # Durable tables: one row per observation and one link per encounter pair.
-        self.connection.execute(
+    # Schema: each observation stores its local hour; links can cross daily files.
+    @staticmethod
+    def _initialize_database(connection):
+        connection.execute(
             """
             CREATE TABLE IF NOT EXISTS visual_memories (
                 memory_id TEXT PRIMARY KEY,
                 identity_id TEXT NOT NULL,
                 information TEXT NOT NULL,
-                recorded_at TEXT NOT NULL
+                recorded_at TEXT NOT NULL,
+                hour INTEGER NOT NULL CHECK (hour BETWEEN 0 AND 23)
             )
             """
         )
-        self.connection.execute(
+        connection.execute(
             """
             CREATE TABLE IF NOT EXISTS visual_memory_relationships (
                 first_memory_id TEXT NOT NULL,
@@ -55,67 +61,117 @@ class VisualMemory:
             )
             """
         )
-        self.connection.execute(
+        connection.execute(
             """
             CREATE INDEX IF NOT EXISTS idx_visual_memories_identity
             ON visual_memories(identity_id, recorded_at)
             """
         )
-        self.connection.commit()
+        connection.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_visual_memories_hour
+            ON visual_memories(hour, recorded_at)
+            """
+        )
 
-        # Rehydrate Knowledge so existing recall/relationship APIs still work.
-        self._last_memory_by_identity: dict[str, str] = {}
-        self._memory_ids_by_identity: dict[str, list[str]] = {}
-        self._restore()
-
-    # Persistence hydration: rebuild the active Knowledge memory graph.
-    def _restore(self):
-        with self._lock:
-            rows = self.connection.execute(
+    # Legacy migration: copy old records and links without deleting the originals.
+    def _migrate_legacy_database(self, legacy_database_path):
+        legacy_path = Path(legacy_database_path).expanduser()
+        if not legacy_path.is_file():
+            return
+        source = sqlite3.connect(legacy_path)
+        try:
+            tables = {
+                row[0] for row in source.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                )
+            }
+            if "visual_memories" not in tables:
+                return
+            rows = source.execute(
                 """
-                SELECT memory_id, identity_id, information
+                SELECT memory_id, identity_id, information, recorded_at
                 FROM visual_memories ORDER BY recorded_at, rowid
                 """
             ).fetchall()
+            recorded_at_by_id = {}
+            for memory_id, identity_id, information, recorded_at in rows:
+                connection, hour = self._databases.for_timestamp(recorded_at)
+                with connection:
+                    connection.execute(
+                        """
+                        INSERT OR IGNORE INTO visual_memories
+                            (memory_id, identity_id, information, recorded_at, hour)
+                        VALUES (?, ?, ?, ?, ?)
+                        """,
+                        (memory_id, identity_id, information, recorded_at, hour),
+                    )
+                recorded_at_by_id[memory_id] = recorded_at
+            if "visual_memory_relationships" in tables:
+                links = source.execute(
+                    """
+                    SELECT first_memory_id, second_memory_id, relationship
+                    FROM visual_memory_relationships
+                    """
+                ).fetchall()
+                for first_id, second_id, relationship in links:
+                    recorded_at = recorded_at_by_id.get(second_id)
+                    if recorded_at is None:
+                        continue
+                    connection, _ = self._databases.for_timestamp(recorded_at)
+                    with connection:
+                        connection.execute(
+                            """
+                            INSERT OR IGNORE INTO visual_memory_relationships
+                                (first_memory_id, second_memory_id, relationship)
+                            VALUES (?, ?, ?)
+                            """,
+                            (first_id, second_id, relationship),
+                        )
+        finally:
+            source.close()
 
-            for memory_id, identity_id, encoded_information in rows:
+    # Restoration: rebuild chronological memories and links across all daily files.
+    def _restore(self):
+        with self._lock:
+            rows, links = [], []
+            for path, connection in self._databases.existing():
+                rows.extend(
+                    (recorded_at, path.name, rowid, memory_id, identity_id, info)
+                    for rowid, memory_id, identity_id, info, recorded_at
+                    in connection.execute(
+                        """
+                        SELECT rowid, memory_id, identity_id, information, recorded_at
+                        FROM visual_memories
+                        """
+                    ).fetchall()
+                )
+                links.extend(connection.execute(
+                    """
+                    SELECT first_memory_id, second_memory_id, relationship
+                    FROM visual_memory_relationships
+                    """
+                ).fetchall())
+            for _, _, _, memory_id, identity_id, encoded_information in sorted(rows):
                 information = json.loads(encoded_information)
                 self.knowledge.remember(memory_id, information)
                 previous = self._last_memory_by_identity.get(identity_id)
                 if previous is not None:
                     self.knowledge.relate_memories(
-                        previous,
-                        memory_id,
-                        "same_face_identity_encounter",
+                        previous, memory_id, "same_face_identity_encounter"
                     )
                 self._last_memory_by_identity[identity_id] = memory_id
-                self._memory_ids_by_identity.setdefault(
-                    identity_id, []
-                ).append(memory_id)
-
-            # Restore exact persisted links (including links spanning restarts).
-            links = self.connection.execute(
-                """
-                SELECT first_memory_id, second_memory_id, relationship
-                FROM visual_memory_relationships
-                """
-            ).fetchall()
+                self._memory_ids_by_identity.setdefault(identity_id, []).append(memory_id)
+            # Restore persisted links, including relationships crossing midnight.
             for first_id, second_id, relationship in links:
-                if (
-                    first_id in self.knowledge.memories
-                    and second_id in self.knowledge.memories
-                ):
-                    self.knowledge.relate_memories(
-                        first_id, second_id, relationship
-                    )
+                if first_id in self.knowledge.memories and second_id in self.knowledge.memories:
+                    self.knowledge.relate_memories(first_id, second_id, relationship)
 
-    # Observation ingestion: persist first, then update the Knowledge view.
+    # Observation ingestion: commit the event before updating the Knowledge view.
     def observe(self, observation) -> str:
-        """Record one confirmed visual observation and link its encounters."""
+        """Persist one confirmed visual observation and link its encounters."""
         entity = observation.entity
         memory_id = str(uuid4())
-        identity_id = entity.identity_id
-
         information = {
             "kind": "visual_observation",
             "timestamp": observation.timestamp,
@@ -123,15 +179,11 @@ class VisualMemory:
             "change": observation.change,
             "entity": {
                 "entity_type": entity.entity_type,
-                "identity_id": identity_id,
+                "identity_id": entity.identity_id,
                 "person_number": getattr(entity, "person_number", None),
                 "label": entity.label,
-                "identity_status": getattr(
-                    entity, "identity_status", "identified"
-                ),
-                "new_identity": bool(
-                    getattr(entity, "new_identity", False)
-                ),
+                "identity_status": getattr(entity, "identity_status", "identified"),
+                "new_identity": bool(getattr(entity, "new_identity", False)),
                 "similarity": float(entity.similarity),
                 "bbox": list(entity.bbox),
                 "detection_score": float(entity.detection_score),
@@ -140,61 +192,43 @@ class VisualMemory:
         encoded_information = json.dumps(
             information, separators=(",", ":"), sort_keys=True
         )
-
+        connection, hour = self._databases.for_timestamp(observation.timestamp)
         with self._lock:
-            previous_memory_id = self._last_memory_by_identity.get(identity_id)
-
-            # Commit durable record and relationship as one transaction.
-            with self.connection:
-                self.connection.execute(
+            previous_memory_id = self._last_memory_by_identity.get(entity.identity_id)
+            with connection:
+                connection.execute(
                     """
                     INSERT INTO visual_memories
-                        (memory_id, identity_id, information, recorded_at)
-                    VALUES (?, ?, ?, ?)
+                        (memory_id, identity_id, information, recorded_at, hour)
+                    VALUES (?, ?, ?, ?, ?)
                     """,
-                    (
-                        memory_id,
-                        identity_id,
-                        encoded_information,
-                        observation.timestamp,
-                    ),
+                    (memory_id, entity.identity_id, encoded_information,
+                     observation.timestamp, hour),
                 )
                 if previous_memory_id is not None:
-                    self.connection.execute(
+                    connection.execute(
                         """
                         INSERT INTO visual_memory_relationships
                             (first_memory_id, second_memory_id, relationship)
                         VALUES (?, ?, ?)
                         """,
-                        (
-                            previous_memory_id,
-                            memory_id,
-                            "same_face_identity_encounter",
-                        ),
+                        (previous_memory_id, memory_id, "same_face_identity_encounter"),
                     )
-
-            # Keep the in-memory Knowledge graph synchronized with SQLite.
             self.knowledge.remember(memory_id, information)
             if previous_memory_id is not None:
                 self.knowledge.relate_memories(
-                    previous_memory_id,
-                    memory_id,
-                    "same_face_identity_encounter",
+                    previous_memory_id, memory_id, "same_face_identity_encounter"
                 )
-            self._last_memory_by_identity[identity_id] = memory_id
-            self._memory_ids_by_identity.setdefault(
-                identity_id, []
-            ).append(memory_id)
-
+            self._last_memory_by_identity[entity.identity_id] = memory_id
+            self._memory_ids_by_identity.setdefault(entity.identity_id, []).append(memory_id)
         return memory_id
 
-    # Retrieval: return persisted encounter IDs in chronological order.
+    # Retrieval: return all encounters for one persistent face identity.
     def encounters(self, identity_id: str) -> list[str]:
-        """Return all stored observation memory IDs for one face identity."""
         with self._lock:
             return list(self._memory_ids_by_identity.get(identity_id, ()))
 
-    # Lifecycle: close the database when Mind shuts down.
+    # Lifecycle: close all daily database connections safely.
     def shutdown(self):
         with self._lock:
-            self.connection.close()
+            self._databases.close()
