@@ -20,6 +20,8 @@ class FakeFaceAnalysis:
         self.frames = frames
 
     def get(self, frame):
+        if isinstance(frame, np.ndarray):
+            return self.frames["image"]
         return self.frames[frame]
 
 
@@ -35,6 +37,8 @@ class FaceRecognizerTests(unittest.TestCase):
             "no_face": [],
             "weak_detection": [FakeFace([1.0, 0.0, 0.0], score=0.2)],
             "another_person": [FakeFace([0.0, 0.0, 1.0])],
+            "third_person": [FakeFace([1.0, 1.0, 0.0])],
+            "image": [FakeFace([0.0, 1.0, 0.0])],
         }
         self.app = FakeFaceAnalysis(self.frames)
         self.recognizer = FaceRecognizer(
@@ -101,6 +105,32 @@ class FaceRecognizerTests(unittest.TestCase):
         repeated = self.recognizer.recognize("different_person")[0]
         self.assertEqual(repeated.identity_id, first.identity_id)
         self.assertFalse(repeated.new_identity)
+
+    def test_person_numbers_are_sequential_and_never_reused(self):
+        self.recognizer.auto_enroll_unknown = True
+        first = self.recognizer.recognize("different_person")[0]
+        second = self.recognizer.recognize("another_person")[0]
+
+        self.assertEqual((first.person_number, first.name), (1, "Person #1"))
+        self.assertEqual((second.person_number, second.name), (2, "Person #2"))
+        self.assertTrue(self.recognizer.forget(first.identity_id))
+
+        third = self.recognizer.recognize("third_person")[0]
+        self.assertEqual((third.person_number, third.name), (3, "Person #3"))
+
+    def test_first_detection_stores_retrievable_reference_image(self):
+        import cv2
+
+        self.recognizer.auto_enroll_unknown = True
+        frame = np.zeros((200, 200, 3), dtype=np.uint8)
+        match = self.recognizer.recognize(frame)[0]
+
+        stored = self.recognizer.get_reference_image(match.identity_id)
+        self.assertIsInstance(stored, bytes)
+        decoded = cv2.imdecode(np.frombuffer(stored, dtype=np.uint8), cv2.IMREAD_COLOR)
+        self.assertIsNotNone(decoded)
+        self.assertGreater(decoded.size, 0)
+        self.assertTrue(self.recognizer.list_identities()[0]["has_reference_image"])
 
     def test_operator_can_identify_an_anonymous_record(self):
         self.recognizer.auto_enroll_unknown = True
