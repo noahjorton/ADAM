@@ -1,32 +1,27 @@
-from adam.mind.knowledge.knowledge import Knowledge
+"""ADAM executable entry point."""
 
-knowledge = Knowledge()
+# Runtime loop: keep the process alive while independent organs operate.
+import time
 
-# Create a source memory
-knowledge.remember("M1", "ADAM observes a bird.")
+from adam.core.core import ADAMCore
 
-# Create A, supported by M1
-knowledge.believe("A", "ADAM believes it saw a bird.", ["M1"])
 
-# Create B, derived from A
-knowledge.derive("B", "ADAM concludes something from A.", ["A"])
+def main():
+    # Construct and initialize the complete runtime.
+    adam = ADAMCore()
+    adam.initialize()
 
-# Forget A. B should also be forgotten.
-knowledge.forget("A")
+    try:
+        # The organ workers run independently; this thread supervises lifetime.
+        while True:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        print("\nShutdown requested.")
+    finally:
+        # Ensure databases, camera handles, and worker threads are closed.
+        adam.shutdown()
 
-print("After forgetting A:")
-print("Active beliefs:", knowledge.beliefs.keys())
-print("Forgotten beliefs:", knowledge.forgotten.keys())
 
-# Attempt to recover B before A
-try:
-    knowledge.recover("B")
-    print("B was recovered.")
-except ValueError as error:
-    print("B recovery rejected:", error)
-
-print("\nRecover A:")
-knowledge.recover("A")
-
-print("Active beliefs:", knowledge.beliefs.keys())
-print("Forgotten beliefs:", knowledge.forgotten.keys())
+# Script entry point.
+if __name__ == "__main__":
+    main()
