@@ -25,6 +25,7 @@ class FaceMatch:
     detection_score: float
     identity_status: str = "identified"
     new_identity: bool = False
+    person_number: int | None = None
 
     @property
     def recognized(self) -> bool:
@@ -87,7 +88,9 @@ class FaceRecognizer:
                 embedding BLOB NOT NULL,
                 created_at TEXT NOT NULL,
                 last_seen_at TEXT,
-                identity_status TEXT NOT NULL DEFAULT 'identified'
+                identity_status TEXT NOT NULL DEFAULT 'identified',
+                person_number INTEGER,
+                face_image BLOB
             )
             """
         )
@@ -102,6 +105,48 @@ class FaceRecognizer:
                 "ALTER TABLE identities ADD COLUMN "
                 "identity_status TEXT NOT NULL DEFAULT 'identified'"
             )
+        if "person_number" not in columns:
+            self.connection.execute(
+                "ALTER TABLE identities ADD COLUMN person_number INTEGER"
+            )
+        if "face_image" not in columns:
+            self.connection.execute(
+                "ALTER TABLE identities ADD COLUMN face_image BLOB"
+            )
+
+        # Allocate numbers centrally so deleting an identity never reuses one.
+        self.connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS identity_sequence (
+                singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+                next_number INTEGER NOT NULL
+            )
+            """
+        )
+        legacy = self.connection.execute(
+            "SELECT identity_id FROM identities "
+            "WHERE person_number IS NULL ORDER BY created_at, rowid"
+        ).fetchall()
+        for (identity_id,) in legacy:
+            number = self.connection.execute(
+                "SELECT COALESCE(MAX(person_number), 0) + 1 FROM identities"
+            ).fetchone()[0]
+            self.connection.execute(
+                "UPDATE identities SET person_number = ?, "
+                "name = CASE WHEN identity_status = 'unidentified' "
+                "AND name = 'Unidentified person' THEN ? ELSE name END "
+                "WHERE identity_id = ?",
+                (number, f"Person #{number}", identity_id),
+            )
+        next_number = self.connection.execute(
+            "SELECT COALESCE(MAX(person_number), 0) + 1 FROM identities"
+        ).fetchone()[0]
+        self.connection.execute(
+            "INSERT INTO identity_sequence (singleton, next_number) VALUES (1, ?) "
+            "ON CONFLICT(singleton) DO UPDATE SET "
+            "next_number = MAX(identity_sequence.next_number, excluded.next_number)",
+            (next_number,),
+        )
         self.connection.commit()
 
     # Embedding preparation: normalize vectors for cosine similarity.
@@ -122,7 +167,7 @@ class FaceRecognizer:
 
     def _load_stored_identities(self):
         rows = self.connection.execute(
-            "SELECT identity_id, name, embedding, identity_status "
+            "SELECT identity_id, name, embedding, identity_status, person_number "
             "FROM identities"
         ).fetchall()
         return [
@@ -131,25 +176,67 @@ class FaceRecognizer:
                 name,
                 np.frombuffer(blob, dtype=np.float32),
                 status,
+                person_number,
             )
-            for identity_id, name, blob, status in rows
+            for identity_id, name, blob, status, person_number in rows
         ]
 
-    def _store_identity(self, embedding, name, status):
-        with self._lock:
-            return self._insert_identity(embedding, name, status)
+    # Save a padded crop of the first detected face as a JPEG reference image.
+    @staticmethod
+    def _capture_face_image(frame, bbox):
+        try:
+            import cv2
 
-    def _insert_identity(self, embedding, name, status):
+            if frame is None or not hasattr(frame, "shape") or len(frame.shape) < 2:
+                return None
+            height, width = frame.shape[:2]
+            x1, y1, x2, y2 = (int(value) for value in bbox)
+            pad_x = max(1, int((x2 - x1) * 0.20))
+            pad_y = max(1, int((y2 - y1) * 0.20))
+            x1, y1 = max(0, x1 - pad_x), max(0, y1 - pad_y)
+            x2, y2 = min(width, x2 + pad_x), min(height, y2 + pad_y)
+            if x2 <= x1 or y2 <= y1:
+                return None
+            ok, encoded = cv2.imencode(
+                ".jpg", frame[y1:y2, x1:x2],
+                [cv2.IMWRITE_JPEG_QUALITY, 90],
+            )
+            return encoded.tobytes() if ok else None
+        except (ImportError, TypeError, ValueError, AttributeError):
+            return None
+
+    # Allocate a permanent number and store the identity and reference together.
+    def _store_identity(self, embedding, name, status, frame=None, bbox=None):
+        with self._lock:
+            return self._insert_identity(embedding, name, status, frame, bbox)
+
+    def _insert_identity(self, embedding, name, status, frame=None, bbox=None):
         identity_id = str(uuid4())
         now = datetime.now(timezone.utc).isoformat()
+        number = self.connection.execute(
+            "SELECT next_number FROM identity_sequence WHERE singleton = 1"
+        ).fetchone()[0]
+        self.connection.execute(
+            "UPDATE identity_sequence SET next_number = ? WHERE singleton = 1",
+            (number + 1,),
+        )
+        if not name:
+            name = f"Person #{number}"
+        face_image = (
+            self._capture_face_image(frame, bbox)
+            if frame is not None and bbox is not None else None
+        )
         self.connection.execute(
             """
             INSERT INTO identities
                 (identity_id, name, embedding, created_at, last_seen_at,
-                 identity_status)
-            VALUES (?, ?, ?, ?, ?, ?)
+                 identity_status, person_number, face_image)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (identity_id, name, embedding.tobytes(), now, now, status),
+            (
+                identity_id, name, embedding.tobytes(), now, now, status,
+                number, face_image,
+            ),
         )
         self.connection.commit()
         return identity_id
@@ -174,8 +261,9 @@ class FaceRecognizer:
                 f"Face detection confidence too low: {score:.3f}"
             )
 
+        bbox = tuple(int(round(value)) for value in face.bbox[:4])
         return self._store_identity(
-            self._embedding(face), name, "identified"
+            self._embedding(face), name, "identified", frame, bbox
         )
 
     # Recognition: match known templates or optionally enroll anonymously.
@@ -203,7 +291,7 @@ class FaceRecognizer:
             best_similarity = -1.0
 
             for identity in identities:
-                identity_id, name, known_embedding, status = identity
+                identity_id, name, known_embedding, status, person_number = identity
                 if known_embedding.shape != embedding.shape:
                     continue
                 similarity = float(np.dot(embedding, known_embedding))
@@ -222,25 +310,21 @@ class FaceRecognizer:
                     continue
 
                 identity_id = self._store_identity(
-                    embedding, "Unidentified person", "unidentified"
+                    embedding, None, "unidentified", frame, bbox
                 )
+                name, person_number = self.connection.execute(
+                    "SELECT name, person_number FROM identities WHERE identity_id = ?",
+                    (identity_id,),
+                ).fetchone()
                 identities.append(
-                    (
-                        identity_id,
-                        "Unidentified person",
-                        embedding.copy(),
-                        "unidentified",
-                    )
+                    (identity_id, name, embedding.copy(), "unidentified", person_number)
                 )
                 matches.append(
                     FaceMatch(
-                        identity_id,
-                        "Unidentified person",
-                        0.0,
-                        bbox,
-                        detection_score,
+                        identity_id, name, 0.0, bbox, detection_score,
                         identity_status="unidentified",
                         new_identity=True,
+                        person_number=person_number,
                     )
                 )
                 continue
@@ -255,6 +339,7 @@ class FaceRecognizer:
                 FaceMatch(
                     identity_id, name, best_similarity, bbox,
                     detection_score, identity_status=status,
+                    person_number=person_number,
                 )
             )
 
@@ -266,8 +351,9 @@ class FaceRecognizer:
         with self._lock:
             rows = self.connection.execute(
                 """
-                SELECT identity_id, name, created_at, last_seen_at, identity_status
-                FROM identities ORDER BY created_at
+                SELECT identity_id, name, created_at, last_seen_at,
+                       identity_status, person_number, face_image IS NOT NULL
+                FROM identities ORDER BY person_number
                 """
             ).fetchall()
         return [
@@ -277,9 +363,20 @@ class FaceRecognizer:
                 "created_at": row[2],
                 "last_seen_at": row[3],
                 "identity_status": row[4],
+                "person_number": row[5],
+                "has_reference_image": bool(row[6]),
             }
             for row in rows
         ]
+
+    # Retrieve the single stored reference image for an identity.
+    def get_reference_image(self, identity_id: str) -> bytes | None:
+        with self._lock:
+            row = self.connection.execute(
+                "SELECT face_image FROM identities WHERE identity_id = ?",
+                (identity_id,),
+            ).fetchone()
+            return row[0] if row else None
 
     def identify(self, identity_id: str, name: str) -> bool:
         """Attach an operator-supplied name to an existing anonymous identity."""
