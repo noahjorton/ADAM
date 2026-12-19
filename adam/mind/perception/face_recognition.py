@@ -329,6 +329,21 @@ class FaceRecognizer:
 
             identity_id, name, _, status, person_number = best
             now = datetime.now(timezone.utc).isoformat()
+
+            # Backfill a reference image for identities created before image capture existed.
+            has_image = self.connection.execute(
+                "SELECT face_image IS NOT NULL FROM identities WHERE identity_id = ?",
+                (identity_id,),
+            ).fetchone()[0]
+            if not has_image:
+                reference_image = self._capture_face_image(frame, bbox)
+                if reference_image is not None:
+                    self.connection.execute(
+                        "UPDATE identities SET face_image = ? WHERE identity_id = ? "
+                        "AND face_image IS NULL",
+                        (reference_image, identity_id),
+                    )
+
             self.connection.execute(
                 "UPDATE identities SET last_seen_at = ? WHERE identity_id = ?",
                 (now, identity_id),
