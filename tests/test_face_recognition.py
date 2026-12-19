@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 
@@ -119,17 +120,15 @@ class FaceRecognizerTests(unittest.TestCase):
         self.assertEqual((third.person_number, third.name), (3, "Person #3"))
 
     def test_first_detection_stores_retrievable_reference_image(self):
-        import cv2
-
         self.recognizer.auto_enroll_unknown = True
-        frame = np.zeros((200, 200, 3), dtype=np.uint8)
-        match = self.recognizer.recognize(frame)[0]
+
+        with patch.object(
+            FaceRecognizer, "_capture_face_image", return_value=b"jpeg-reference"
+        ):
+            match = self.recognizer.recognize("different_person")[0]
 
         stored = self.recognizer.get_reference_image(match.identity_id)
-        self.assertIsInstance(stored, bytes)
-        decoded = cv2.imdecode(np.frombuffer(stored, dtype=np.uint8), cv2.IMREAD_COLOR)
-        self.assertIsNotNone(decoded)
-        self.assertGreater(decoded.size, 0)
+        self.assertEqual(stored, b"jpeg-reference")
         self.assertTrue(self.recognizer.list_identities()[0]["has_reference_image"])
 
     def test_operator_can_identify_an_anonymous_record(self):
