@@ -1,8 +1,10 @@
 # ADAM's eyes
 
-Eyes samples visual input and emits confirmed face appearance/disappearance
-events. By default, an event requires three consecutive frames, reducing
-one-frame false matches and brief missed detections.
+Eyes samples visual input and reports a newly enrolled face immediately as a
+`detected` observation. Stable `appeared` and `disappeared` events require three
+consecutive frames by default, reducing one-frame presence changes and brief
+missed detections. This means even a brief first sighting is recorded, while
+ADAM waits for repeated frames before treating the person as stably present.
 
 When Eyes creates its own Buffalo_L FaceRecognizer, unknown faces that pass
 the detection-quality threshold are automatically assigned persistent,
