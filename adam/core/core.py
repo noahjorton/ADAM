@@ -1,7 +1,7 @@
 """ADAM's runtime coordinator.
 
-The core starts and stops Mind and independent organs. Eyes runs on its own
-worker thread and sends observations into Mind's visual-memory faculty.
+The core starts and stops Mind and independent sensory organs. Eyes and Ears
+run on separate worker threads and send observations into Mind's memory faculties.
 """
 
 # Runtime primitives for non-blocking organ execution and shutdown.
@@ -40,13 +40,13 @@ class ADAMCore:
         self._provided_eyes = eyes
         self._provided_ears = ears
 
-        # Mind receives the path for durable episodic visual memory.
+        # Mind receives separate durable stores for visual and auditory episodes.
         self.components["mind"] = Mind(
             visual_memory_path=visual_memory_path,
             auditory_memory_path=auditory_memory_path,
         )
 
-    # Startup: initialize Mind first, then attach Eyes to its memory callback.
+    # Startup: initialize Mind first, then attach independent sensory organs.
     def initialize(self):
         if self.initialized:
             return
