@@ -1,3 +1,4 @@
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -135,7 +136,7 @@ class EyesTests(unittest.TestCase):
 class VisualMemoryTests(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
-        self.database = Path(self.temp_dir.name) / "visual_memory.sqlite3"
+        self.database = Path(self.temp_dir.name) / "visual"
 
     def tearDown(self):
         self.temp_dir.cleanup()
@@ -182,6 +183,15 @@ class VisualMemoryTests(unittest.TestCase):
             memory.knowledge.recall(first_id)["entity"]["person_number"], 1
         )
         memory.shutdown()
+
+        daily_file = self.database / "2026-12-18.sqlite3"
+        self.assertTrue(daily_file.is_file())
+        with sqlite3.connect(daily_file) as connection:
+            hours = connection.execute(
+                "SELECT hour FROM visual_memories ORDER BY recorded_at"
+            ).fetchall()
+        self.assertEqual(len(hours), 2)
+        self.assertTrue(all(0 <= hour[0] <= 23 for hour in hours))
 
     def test_memories_and_links_survive_restart(self):
         first = VisualMemory(database_path=self.database)
