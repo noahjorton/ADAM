@@ -9,7 +9,7 @@ observations are future capabilities.
 ## Use
 
 ```python
-from adam.mind.perception.eyes import Eyes
+from adam.eyes import Eyes
 
 
 def receive(observation):
