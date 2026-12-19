@@ -15,6 +15,7 @@ from threading import RLock
 import numpy as np
 
 
+# Recognition result: a similarity match is not a verified identity claim.
 @dataclass(frozen=True)
 class FaceMatch:
     identity_id: str | None
@@ -30,6 +31,7 @@ class FaceMatch:
         return self.identity_id is not None
 
 
+# Model adapter: InsightFace embeddings plus local SQLite identity templates.
 class FaceRecognizer:
     """Detect faces, optionally enroll unknown faces, and recognize encounters."""
 
@@ -43,6 +45,7 @@ class FaceRecognizer:
         model_name: str = "buffalo_l",
         auto_enroll_unknown: bool = False,
     ):
+        # Configuration validation and local-only model provisioning.
         if not 0.0 <= threshold <= 1.0:
             raise ValueError("threshold must be between 0 and 1")
         if not 0.0 <= min_detection_score <= 1.0:
@@ -101,6 +104,7 @@ class FaceRecognizer:
             )
         self.connection.commit()
 
+    # Embedding preparation: normalize vectors for cosine similarity.
     @staticmethod
     def _embedding(face) -> np.ndarray:
         embedding = np.asarray(
@@ -150,6 +154,7 @@ class FaceRecognizer:
         self.connection.commit()
         return identity_id
 
+    # Operator enrollment: attach a supplied label to one detected face.
     def enroll(self, frame, name: str, face_index: int = 0) -> str:
         """Enroll a face under an operator-supplied label."""
         name = name.strip()
@@ -173,6 +178,7 @@ class FaceRecognizer:
             self._embedding(face), name, "identified"
         )
 
+    # Recognition: match known templates or optionally enroll anonymously.
     def recognize(self, frame) -> list[FaceMatch]:
         """Recognize faces; optionally give each unmatched face an anonymous ID."""
         with self._lock:
