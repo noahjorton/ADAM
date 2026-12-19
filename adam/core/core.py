@@ -9,6 +9,7 @@ from pathlib import Path
 from threading import Thread
 
 from adam.eyes import Eyes
+from adam.ears import Ears
 from adam.mind.mind import Mind
 
 
@@ -21,18 +22,29 @@ class ADAMCore:
         enable_eyes: bool = True,
         visual_memory_path: str | Path = "~/.adam/visual_memory.sqlite3",
         eyes=None,
+        audio_device: str = "mic_audio",
+        enable_ears: bool = True,
+        auditory_memory_path: str | Path = "~/.adam/auditory_memory.sqlite3",
+        ears=None,
     ):
         # Runtime configuration and observable component state.
         self.camera = camera
         self.enable_eyes = enable_eyes
+        self.audio_device = audio_device
+        self.enable_ears = enable_ears
         self.initialized = False
         self.components = {}
         self.organ_errors = {}
         self._eyes_worker = None
+        self._ears_worker = None
         self._provided_eyes = eyes
+        self._provided_ears = ears
 
         # Mind receives the path for durable episodic visual memory.
-        self.components["mind"] = Mind(visual_memory_path=visual_memory_path)
+        self.components["mind"] = Mind(
+            visual_memory_path=visual_memory_path,
+            auditory_memory_path=auditory_memory_path,
+        )
 
     # Startup: initialize Mind first, then attach Eyes to its memory callback.
     def initialize(self):
@@ -61,6 +73,23 @@ class ADAMCore:
                 self.organ_errors["eyes"] = error
                 print(f"Eyes unavailable: {error}")
 
+        # Ears runs independently and sends completed speech to auditory memory.
+        if self.enable_ears:
+            try:
+                ears = self._provided_ears or Ears(source=self.audio_device)
+                self.components["ears"] = ears
+                auditory_memory = mind.faculties["auditory_memory"]
+                self._ears_worker = Thread(
+                    target=self._run_ears,
+                    args=(ears, auditory_memory.observe),
+                    name="adam-ears",
+                    daemon=True,
+                )
+                self._ears_worker.start()
+            except Exception as error:
+                self.organ_errors["ears"] = error
+                print(f"Ears unavailable: {error}")
+
         self.initialized = True
         print("ADAM initialized.")
 
@@ -72,11 +101,22 @@ class ADAMCore:
             self.organ_errors["eyes"] = error
             print(f"Eyes stopped: {error}")
 
-    # Shutdown: stop sensory work before closing the memory database.
+    # Worker boundary: isolate audio/model errors from the runtime supervisor.
+    def _run_ears(self, ears, on_observation):
+        try:
+            ears.run(on_observation)
+        except Exception as error:
+            self.organ_errors["ears"] = error
+            print(f"Ears stopped: {error}")
+
+    # Shutdown: stop sensory work before closing either memory database.
     def shutdown(self):
         eyes = self.components.get("eyes")
+        ears = self.components.get("ears")
         if eyes is not None:
             eyes.stop()
+        if ears is not None:
+            ears.stop()
 
         if self._eyes_worker is not None:
             self._eyes_worker.join(timeout=5)
@@ -85,14 +125,25 @@ class ADAMCore:
                     "Eyes worker did not stop within five seconds."
                 )
 
+        if self._ears_worker is not None:
+            self._ears_worker.join(timeout=5)
+            if self._ears_worker.is_alive():
+                self.organ_errors["ears_shutdown"] = RuntimeError(
+                    "Ears worker did not stop within five seconds."
+                )
+
         if eyes is not None:
             eyes.shutdown()
+        if ears is not None:
+            ears.shutdown()
 
         mind = self.components.get("mind")
         if mind is not None:
             mind.shutdown()
 
         self.components.pop("eyes", None)
+        self.components.pop("ears", None)
         self._eyes_worker = None
+        self._ears_worker = None
         self.initialized = False
         print("ADAM shut down.")
