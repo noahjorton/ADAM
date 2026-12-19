@@ -1,7 +1,9 @@
-"""Persistent one-shot facial recognition for ADAM.
+"""Persistent facial recognition using local face embeddings.
 
-Face embeddings are stored locally in SQLite. Source face images are not retained.
-The Buffalo_L pretrained weights are subject to InsightFace's model license.
+Source face images are not retained. When enabled, unmatched sufficiently
+clear faces receive anonymous persistent identities. A label is not proof of
+a real-world identity. Buffalo_L pretrained weights have separate licensing
+terms; review them before commercial use.
 """
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,6 +21,8 @@ class FaceMatch:
     similarity: float
     bbox: tuple[int, int, int, int]
     detection_score: float
+    identity_status: str = "identified"
+    new_identity: bool = False
 
     @property
     def recognized(self) -> bool:
@@ -26,7 +30,7 @@ class FaceMatch:
 
 
 class FaceRecognizer:
-    """Detect faces, enroll one observation, and recognize later observations."""
+    """Detect faces, optionally enroll unknown faces, and recognize encounters."""
 
     def __init__(
         self,
@@ -36,16 +40,18 @@ class FaceRecognizer:
         app=None,
         model_root: str | Path = "~/.insightface",
         model_name: str = "buffalo_l",
+        auto_enroll_unknown: bool = False,
     ):
         if not 0.0 <= threshold <= 1.0:
             raise ValueError("threshold must be between 0 and 1")
+        if not 0.0 <= min_detection_score <= 1.0:
+            raise ValueError("min_detection_score must be between 0 and 1")
 
         self.threshold = threshold
         self.min_detection_score = min_detection_score
+        self.auto_enroll_unknown = auto_enroll_unknown
 
         if app is None:
-            # ADAM's runtime is offline. Refuse to let InsightFace silently
-            # download model weights when the locally provisioned pack is absent.
             model_root = Path(model_root).expanduser()
             model_dir = model_root / "models" / model_name
             if not model_dir.is_dir() or not any(model_dir.glob("*.onnx")):
@@ -64,7 +70,6 @@ class FaceRecognizer:
             app.prepare(ctx_id=-1, det_size=(640, 640))
 
         self.app = app
-
         self.database_path = Path(database_path).expanduser()
         self.database_path.parent.mkdir(parents=True, exist_ok=True)
         self.connection = sqlite3.connect(self.database_path)
@@ -75,15 +80,29 @@ class FaceRecognizer:
                 name TEXT NOT NULL,
                 embedding BLOB NOT NULL,
                 created_at TEXT NOT NULL,
-                last_seen_at TEXT
+                last_seen_at TEXT,
+                identity_status TEXT NOT NULL DEFAULT 'identified'
             )
             """
         )
+        columns = {
+            row[1]
+            for row in self.connection.execute(
+                "PRAGMA table_info(identities)"
+            ).fetchall()
+        }
+        if "identity_status" not in columns:
+            self.connection.execute(
+                "ALTER TABLE identities ADD COLUMN "
+                "identity_status TEXT NOT NULL DEFAULT 'identified'"
+            )
         self.connection.commit()
 
     @staticmethod
     def _embedding(face) -> np.ndarray:
-        embedding = np.asarray(face.normed_embedding, dtype=np.float32).reshape(-1)
+        embedding = np.asarray(
+            face.normed_embedding, dtype=np.float32
+        ).reshape(-1)
         norm = np.linalg.norm(embedding)
         if norm == 0:
             raise ValueError("Face model returned an empty embedding")
@@ -91,15 +110,36 @@ class FaceRecognizer:
 
     def _stored_identities(self):
         rows = self.connection.execute(
-            "SELECT identity_id, name, embedding FROM identities"
+            "SELECT identity_id, name, embedding, identity_status "
+            "FROM identities"
         ).fetchall()
         return [
-            (identity_id, name, np.frombuffer(blob, dtype=np.float32))
-            for identity_id, name, blob in rows
+            (
+                identity_id,
+                name,
+                np.frombuffer(blob, dtype=np.float32),
+                status,
+            )
+            for identity_id, name, blob, status in rows
         ]
 
+    def _store_identity(self, embedding, name, status):
+        identity_id = str(uuid4())
+        now = datetime.now(timezone.utc).isoformat()
+        self.connection.execute(
+            """
+            INSERT INTO identities
+                (identity_id, name, embedding, created_at, last_seen_at,
+                 identity_status)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (identity_id, name, embedding.tobytes(), now, now, status),
+        )
+        self.connection.commit()
+        return identity_id
+
     def enroll(self, frame, name: str, face_index: int = 0) -> str:
-        """Store one detected face as a new identity and return its stable ID."""
+        """Enroll a face under an operator-supplied label."""
         name = name.strip()
         if not name:
             raise ValueError("An identity name is required")
@@ -117,23 +157,12 @@ class FaceRecognizer:
                 f"Face detection confidence too low: {score:.3f}"
             )
 
-        embedding = self._embedding(face)
-        identity_id = str(uuid4())
-        now = datetime.now(timezone.utc).isoformat()
-
-        self.connection.execute(
-            """
-            INSERT INTO identities
-                (identity_id, name, embedding, created_at, last_seen_at)
-            VALUES (?, ?, ?, ?, ?)
-            """,
-            (identity_id, name, embedding.tobytes(), now, now),
+        return self._store_identity(
+            self._embedding(face), name, "identified"
         )
-        self.connection.commit()
-        return identity_id
 
     def recognize(self, frame) -> list[FaceMatch]:
-        """Recognize every face in a BGR frame; unmatched faces remain unknown."""
+        """Recognize faces; optionally give each unmatched face an anonymous ID."""
         matches = []
         identities = self._stored_identities()
 
@@ -148,43 +177,62 @@ class FaceRecognizer:
                 continue
 
             embedding = self._embedding(face)
-            best_identity = None
-            best_name = None
+            best = None
             best_similarity = -1.0
 
-            for identity_id, name, known_embedding in identities:
+            for identity in identities:
+                identity_id, name, known_embedding, status = identity
                 if known_embedding.shape != embedding.shape:
                     continue
                 similarity = float(np.dot(embedding, known_embedding))
                 if similarity > best_similarity:
-                    best_identity = identity_id
-                    best_name = name
+                    best = identity
                     best_similarity = similarity
 
-            if best_identity is None or best_similarity < self.threshold:
+            if best is None or best_similarity < self.threshold:
+                if not self.auto_enroll_unknown:
+                    matches.append(
+                        FaceMatch(
+                            None, None, max(best_similarity, 0.0),
+                            bbox, detection_score,
+                        )
+                    )
+                    continue
+
+                identity_id = self._store_identity(
+                    embedding, "Unidentified person", "unidentified"
+                )
+                identities.append(
+                    (
+                        identity_id,
+                        "Unidentified person",
+                        embedding.copy(),
+                        "unidentified",
+                    )
+                )
                 matches.append(
                     FaceMatch(
-                        None,
-                        None,
-                        max(best_similarity, 0.0),
+                        identity_id,
+                        "Unidentified person",
+                        0.0,
                         bbox,
                         detection_score,
+                        identity_status="unidentified",
+                        new_identity=True,
                     )
                 )
                 continue
 
+            identity_id, name, _, status = best
             now = datetime.now(timezone.utc).isoformat()
             self.connection.execute(
                 "UPDATE identities SET last_seen_at = ? WHERE identity_id = ?",
-                (now, best_identity),
+                (now, identity_id),
             )
             matches.append(
                 FaceMatch(
-                    best_identity,
-                    best_name,
-                    best_similarity,
-                    bbox,
-                    detection_score,
+                    identity_id, name, best_similarity, bbox,
+                    detection_score, identity_status=status,
                 )
             )
 
@@ -194,7 +242,7 @@ class FaceRecognizer:
     def list_identities(self) -> list[dict]:
         rows = self.connection.execute(
             """
-            SELECT identity_id, name, created_at, last_seen_at
+            SELECT identity_id, name, created_at, last_seen_at, identity_status
             FROM identities ORDER BY created_at
             """
         ).fetchall()
@@ -204,12 +252,29 @@ class FaceRecognizer:
                 "name": row[1],
                 "created_at": row[2],
                 "last_seen_at": row[3],
+                "identity_status": row[4],
             }
             for row in rows
         ]
 
+    def identify(self, identity_id: str, name: str) -> bool:
+        """Attach an operator-supplied name to an existing anonymous identity."""
+        name = name.strip()
+        if not name:
+            raise ValueError("An identity name is required")
+        cursor = self.connection.execute(
+            """
+            UPDATE identities
+            SET name = ?, identity_status = 'identified'
+            WHERE identity_id = ?
+            """,
+            (name, identity_id),
+        )
+        self.connection.commit()
+        return cursor.rowcount > 0
+
     def forget(self, identity_id: str) -> bool:
-        """Permanently delete an enrolled identity and its biometric template."""
+        """Permanently delete an identity and its biometric template."""
         cursor = self.connection.execute(
             "DELETE FROM identities WHERE identity_id = ?",
             (identity_id,),
