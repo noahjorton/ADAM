@@ -13,6 +13,7 @@ from adam.eyes import Eyes
 from adam.ears import Ears
 from adam.mind.mind import Mind
 from adam.desire import DesireModule
+from adam.learning import LearningMode
 
 
 class ADAMCore:
@@ -30,6 +31,8 @@ class ADAMCore:
         ears=None,
         legacy_visual_memory_path: str | Path = "~/.adam/visual_memory.sqlite3",
         legacy_auditory_memory_path: str | Path = "~/.adam/auditory_memory.sqlite3",
+        learning_memory_path: str | Path = "memory/learning/learning.sqlite3",
+        owner_authenticator=None,
     ):
         # Runtime configuration and observable component state.
         self.camera = camera
@@ -37,6 +40,8 @@ class ADAMCore:
         self.audio_device = audio_device
         self.auditory_memory_path = Path(auditory_memory_path).expanduser()
         self.enable_ears = enable_ears
+        self.learning_memory_path = Path(learning_memory_path).expanduser()
+        self.owner_authenticator = owner_authenticator
         self.initialized = False
         self.components = {}
         self.organ_errors = {}
@@ -45,8 +50,7 @@ class ADAMCore:
         self._provided_eyes = eyes
         self._provided_ears = ears
 
-        # Mind owns separate daily visual/auditory directories and migration sources.
-        # Desire is an independent component, not part of Heart or Emotion.
+        # Desire is independent of Mind, Heart, and Emotion.
         self.components["desire"] = DesireModule()
 
         self.components["mind"] = Mind(
@@ -56,13 +60,18 @@ class ADAMCore:
             legacy_auditory_memory_path=legacy_auditory_memory_path,
         )
 
-    # Startup: initialize Mind first, then attach independent sensory organs.
+    # Startup: initialize Mind and its Knowledge before Learning Mode.
     def initialize(self):
         if self.initialized:
             return
 
         mind = self.components["mind"]
         mind.initialize()
+        self.components["learning_mode"] = LearningMode(
+            knowledge=mind.knowledge,
+            database_path=self.learning_memory_path,
+            owner_authenticator=self.owner_authenticator,
+        )
 
         if self.enable_eyes:
             try:
@@ -119,7 +128,7 @@ class ADAMCore:
             self.organ_errors["ears"] = error
             print(f"Ears stopped: {error}")
 
-    # Shutdown: stop sensory work before closing either memory stream.
+    # Shutdown: stop organs, close Learning Mode, then close Mind's memories.
     def shutdown(self):
         eyes = self.components.get("eyes")
         ears = self.components.get("ears")
@@ -146,6 +155,11 @@ class ADAMCore:
             eyes.shutdown()
         if ears is not None:
             ears.shutdown()
+
+        learning_mode = self.components.get("learning_mode")
+        if learning_mode is not None:
+            learning_mode.shutdown()
+            self.components.pop("learning_mode", None)
 
         mind = self.components.get("mind")
         if mind is not None:
