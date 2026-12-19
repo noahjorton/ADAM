@@ -3,6 +3,7 @@
 # Test utilities and the organ/memory contracts.
 import sqlite3
 import tempfile
+from datetime import datetime, timedelta
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -120,8 +121,11 @@ class AuditoryMemoryTests(unittest.TestCase):
             database = Path(temp_dir) / "auditory.sqlite3"
             knowledge = Knowledge()
             memory = AuditoryMemory(knowledge, database)
+            local_now = datetime.now().astimezone()
+            first_time = local_now.replace(hour=23, minute=59, second=0, microsecond=0)
+            second_time = first_time + timedelta(minutes=2)
             first = SimpleNamespace(
-                timestamp="2026-12-18T23:00:00-08:00",
+                timestamp=first_time.isoformat(),
                 source="mic_audio",
                 text="Hello.",
                 line_id="1",
@@ -130,7 +134,7 @@ class AuditoryMemoryTests(unittest.TestCase):
                 complete=True,
             )
             second = SimpleNamespace(
-                timestamp="2026-12-19T00:00:02-08:00",
+                timestamp=second_time.isoformat(),
                 source="mic_audio",
                 text="How are you?",
                 line_id="2",
@@ -146,14 +150,16 @@ class AuditoryMemoryTests(unittest.TestCase):
             )
             memory.shutdown()
 
-            self.assertTrue((Path(temp_dir) / "auditory.sqlite3" / "2026-12-18.sqlite3").is_file())
-            self.assertTrue((Path(temp_dir) / "auditory.sqlite3" / "2026-12-19.sqlite3").is_file())
-            with sqlite3.connect(Path(temp_dir) / "auditory.sqlite3" / "2026-12-18.sqlite3") as connection:
+            first_file = Path(temp_dir) / "auditory.sqlite3" / f"{first_time.date().isoformat()}.sqlite3"
+            second_file = Path(temp_dir) / "auditory.sqlite3" / f"{second_time.date().isoformat()}.sqlite3"
+            self.assertTrue(first_file.is_file())
+            self.assertTrue(second_file.is_file())
+            with sqlite3.connect(first_file) as connection:
                 self.assertEqual(
                     connection.execute("SELECT hour FROM auditory_memories").fetchone()[0],
                     23,
                 )
-            with sqlite3.connect(Path(temp_dir) / "auditory.sqlite3" / "2026-12-19.sqlite3") as connection:
+            with sqlite3.connect(second_file) as connection:
                 self.assertEqual(
                     connection.execute("SELECT hour FROM auditory_memories").fetchone()[0],
                     0,
