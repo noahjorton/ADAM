@@ -1,12 +1,12 @@
-"""Tests for ADAM's independent Desire module."""
+"""Tests for Desire as a faculty within Heart."""
 
 import unittest
 
-from adam.desire import DesireModule
+from adam.heart import DesireModule
 
 
 class DesireModuleTests(unittest.TestCase):
-    def test_forms_and_releases_desires_independently(self):
+    def test_forms_and_releases_desires(self):
         desire = DesireModule()
         wanted = object()
 
@@ -17,7 +17,7 @@ class DesireModuleTests(unittest.TestCase):
         self.assertEqual(desire.active(), ())
         self.assertFalse(desire.release(first.id))
 
-    def test_core_owns_desire_as_an_independent_component(self):
+    def test_core_owns_desire_through_heart(self):
         import tempfile
         from pathlib import Path
         from adam.core.core import ADAMCore
@@ -31,8 +31,9 @@ class DesireModuleTests(unittest.TestCase):
                 legacy_visual_memory_path=None,
                 legacy_auditory_memory_path=None,
             )
-            self.assertIsInstance(core.components["desire"], DesireModule)
-            self.assertNotIn("desire", core.components["mind"].faculties)
+            self.assertIsInstance(core.components["heart"].desire, DesireModule)
+            self.assertNotIn("desire", core.components)
+            self.assertNotIn("mind", core.components)
 
     def test_multiple_desires_remain_distinct(self):
         desire = DesireModule()
