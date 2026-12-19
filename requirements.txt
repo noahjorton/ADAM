@@ -115,5 +115,6 @@ opencv-python
 mediapipe
 open3d
 
-# On-device streaming speech recognition for ADAM's Ears organ.
+# On-device streaming speech recognition and independent raw-audio capture.
 moonshine-voice==0.1.6
+sounddevice
