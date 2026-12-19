@@ -4,6 +4,7 @@
 import sqlite3
 from datetime import datetime
 from pathlib import Path
+from threading import RLock
 
 
 class DailyDatabaseManager:
@@ -15,6 +16,7 @@ class DailyDatabaseManager:
         self.directory.mkdir(parents=True, exist_ok=True)
         self._initialize_database = initialize_database
         self._connections: dict[str, sqlite3.Connection] = {}
+        self._lock = RLock()
 
     # Timestamp partitioning: use the host's local timezone for day and hour.
     @staticmethod
@@ -31,19 +33,21 @@ class DailyDatabaseManager:
     # Database opening: initialize schema once and reuse the connection.
     def _open(self, path: Path) -> sqlite3.Connection:
         key = path.stem
-        if key not in self._connections:
-            connection = sqlite3.connect(path, check_same_thread=False)
-            self._initialize_database(connection)
-            connection.commit()
-            self._connections[key] = connection
-        return self._connections[key]
+        with self._lock:
+            if key not in self._connections:
+                connection = sqlite3.connect(path, check_same_thread=False)
+                self._initialize_database(connection)
+                connection.commit()
+                self._connections[key] = connection
+            return self._connections[key]
 
     # Restoration: open all existing daily files in chronological filename order.
     def existing(self):
-        return [
-            (path, self._open(path))
-            for path in sorted(self.directory.glob("????-??-??.sqlite3"))
-        ]
+        with self._lock:
+            return [
+                (path, self._open(path))
+                for path in sorted(self.directory.glob("????-??-??.sqlite3"))
+            ]
 
     # Legacy migration: select a target daily file for a known local date.
     def for_day(self, day: str):
@@ -52,6 +56,7 @@ class DailyDatabaseManager:
 
     # Shutdown: close every daily connection owned by this sensory memory.
     def close(self):
-        for connection in self._connections.values():
-            connection.close()
-        self._connections.clear()
+        with self._lock:
+            for connection in self._connections.values():
+                connection.close()
+            self._connections.clear()
