@@ -1,6 +1,7 @@
 """Tests for Ears and its durable auditory-memory bridge."""
 
 # Test utilities and the organ/memory contracts.
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -120,7 +121,7 @@ class AuditoryMemoryTests(unittest.TestCase):
             knowledge = Knowledge()
             memory = AuditoryMemory(knowledge, database)
             first = SimpleNamespace(
-                timestamp="2026-12-18T12:00:00+00:00",
+                timestamp="2026-12-18T23:00:00-08:00",
                 source="mic_audio",
                 text="Hello.",
                 line_id="1",
@@ -129,7 +130,7 @@ class AuditoryMemoryTests(unittest.TestCase):
                 complete=True,
             )
             second = SimpleNamespace(
-                timestamp="2026-12-18T12:00:02+00:00",
+                timestamp="2026-12-19T00:00:02-08:00",
                 source="mic_audio",
                 text="How are you?",
                 line_id="2",
@@ -144,6 +145,19 @@ class AuditoryMemoryTests(unittest.TestCase):
                 "same_audio_source_sequence",
             )
             memory.shutdown()
+
+            self.assertTrue((Path(temp_dir) / "auditory.sqlite3" / "2026-12-18.sqlite3").is_file())
+            self.assertTrue((Path(temp_dir) / "auditory.sqlite3" / "2026-12-19.sqlite3").is_file())
+            with sqlite3.connect(Path(temp_dir) / "auditory.sqlite3" / "2026-12-18.sqlite3") as connection:
+                self.assertEqual(
+                    connection.execute("SELECT hour FROM auditory_memories").fetchone()[0],
+                    23,
+                )
+            with sqlite3.connect(Path(temp_dir) / "auditory.sqlite3" / "2026-12-19.sqlite3") as connection:
+                self.assertEqual(
+                    connection.execute("SELECT hour FROM auditory_memories").fetchone()[0],
+                    0,
+                )
 
             restored_knowledge = Knowledge()
             restored = AuditoryMemory(restored_knowledge, database)
